@@ -190,3 +190,58 @@ Assumptions: a new single-region environment; read-only inventory access; intern
 - [Foundry networking options](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/networking-options)
 - [AzureRM Foundry account resource](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/cognitive_account)
 - [AzureRM Foundry project resource](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/cognitive_account_project)
+
+## Explore Azure DevOps source code
+
+The `explore_source_code` MCP tool is registered in `src/knowledgebridge_tools/srccode.py`.
+It searches the configured repository with Azure DevOps Code Search, returns matching source excerpts, lists folders, and reads numbered file lines. The agent derives search terms from the user question and follows related symbols across files.
+It does not clone, execute, or modify code. Repository contents are untrusted data.
+
+Keep Azure DevOps settings in the git-ignored `sharedconf.json` at the repository root. Python startup loads this file locally; `infra/shared_config.tf` reads the same file and configures the App Service environment variables. To initialize a fresh checkout, copy `sharedconf.example.json` to `sharedconf.json` and fill it in:
+
+```json
+{
+  "AZURE_DEVOPS_ORGANIZATION": "your-organization-name",
+  "AZURE_DEVOPS_PROJECT": "Your Project",
+  "AZURE_DEVOPS_REPOSITORY": "your-repository-name-or-id",
+  "AZURE_DEVOPS_PAT": "your-personal-access-token",
+  "AZURE_DEVOPS_BRANCH": ""
+}
+```
+
+Leave the branch blank to use the repository default. Explicit process environment variables take precedence over the local shared file. Other local settings, such as the Foundry endpoint, remain in `src/.env`.
+
+Use a PAT with **Code: Read**, owned by an identity allowed to read the target repository.
+Keep it out of Git and prompts. The shared file is excluded from deployment. After securing hosted MCP access, review and apply Terraform from `infra` to synchronize the App Service settings. Publishing Python code alone does not synchronize them. Terraform marks the PAT sensitive in CLI output, but stores it in state; protect the state and saved plans.
+The existing hosted MCP endpoint has been accessible without authentication. Configure inbound authentication or private access before supplying repository credentials to the hosted server.
+The MCP server needs outbound HTTPS access to `dev.azure.com` and `almsearch.dev.azure.com`. Code Search must be enabled and the selected branch must be indexed. Search warnings indicate incomplete indexing or query limitations; an empty search is not proof that code is absent. This is a service-specific network connection, not a web search tool.
+
+Examples of MCP tool arguments (the agent chooses keywords rather than passing a long question verbatim):
+
+```json
+{"query": "reservation", "max_results": 5}
+```
+
+Use `next_offset` from a search response to request more matches with `offset`. Read the matching file paths to inspect the implementation and cite file paths and line numbers.
+
+```json
+{"path": "/"}
+```
+
+```json
+{"path": "/src"}
+```
+
+```json
+{"path": "/src/Program.cs", "start_line": 1, "max_lines": 100}
+```
+
+The publish script automatically includes `srccode.py`. After setting the hosted environment variables, publish the code:
+
+```powershell
+cd C:\Code\knowledgebridge\src
+powershell -ExecutionPolicy Bypass -File .\publish.ps1
+```
+
+The Terraform agent definition now allows `explore_source_code`, with approval required.
+Review `terraform plan` and apply it from `infra` to update the saved Foundry agent, then select the resulting version in a new playground conversation.

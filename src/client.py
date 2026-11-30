@@ -16,7 +16,7 @@ from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
 load_dotenv(Path(__file__).with_name(".env"), encoding="utf-8-sig")
-ALLOWED_TOOLS = {"get_inventory", "get_order_status"}
+ALLOWED_TOOLS = {"get_inventory", "get_order_status", "explore_source_code"}
 
 
 @asynccontextmanager
@@ -50,7 +50,7 @@ async def connect(url: str | None = None):
 
 
 async def call_tool(session: ClientSession, name: str, arguments: dict) -> str:
-    """Call only the two approved tools and return a JSON result for the model."""
+    """Call an allowed tool and return a JSON result for the model."""
     if name not in ALLOWED_TOOLS:
         return json.dumps({"error": "Tool is not allowed"})
     if not isinstance(arguments, dict):
@@ -70,6 +70,7 @@ async def main(url: str | None = None):
         for name, arguments in [
             ("get_inventory", {"sku": "KB-100", "warehouse": "SEA"}),
             ("get_order_status", {"order_id": "SO-1002"}),
+            ("explore_source_code", {"query": "AutoBilling", "max_results": 3}),
         ]:
             print(f"\n{name}:")
             print(await call_tool(session, name, arguments))

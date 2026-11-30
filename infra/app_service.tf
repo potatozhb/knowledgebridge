@@ -46,9 +46,9 @@ resource "azurerm_linux_web_app" "tools" {
     }
   }
 
-  app_settings = {
+  app_settings = merge(local.azure_devops_app_settings, {
     SCM_DO_BUILD_DURING_DEPLOYMENT = "true"
-  }
+  })
 
   tags = {
     project   = "knowledgebridge"

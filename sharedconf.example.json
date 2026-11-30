@@ -1,0 +1,7 @@
+{
+  "AZURE_DEVOPS_ORGANIZATION": "your-organization",
+  "AZURE_DEVOPS_PROJECT": "your-project",
+  "AZURE_DEVOPS_REPOSITORY": "your-repository",
+  "AZURE_DEVOPS_PAT": "",
+  "AZURE_DEVOPS_BRANCH": ""
+}

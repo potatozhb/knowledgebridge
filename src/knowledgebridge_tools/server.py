@@ -1,10 +1,21 @@
-"""Two read-only MCP tools backed by clearly labeled demonstration data."""
+"""Inventory, order, and Azure DevOps source browsing MCP tools."""
 
 import argparse
 import sys
 import logging
 
+from pathlib import Path
+
+from dotenv import load_dotenv
 from fastmcp import FastMCP
+
+if __package__:
+    from .sharedconfig import load_shared_config
+else:
+    from sharedconfig import load_shared_config
+
+load_shared_config()
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", encoding="utf-8-sig")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -18,13 +29,16 @@ logging.getLogger("opentelemetry").setLevel(logging.WARNING)
 # Direct scripts and package imports resolve sibling modules differently.
 if __package__:
     from .exampletools import register_tools as register_tools_exampletools
+    from .srccode import register_tools as register_tools_srccode
 else:
     from exampletools import register_tools as register_tools_exampletools
+    from srccode import register_tools as register_tools_srccode
 
 
 mcp = FastMCP("KnowledgeBridge")
 
 register_tools_exampletools(mcp)
+register_tools_srccode(mcp)
 
 
 if __name__ == "__main__":
