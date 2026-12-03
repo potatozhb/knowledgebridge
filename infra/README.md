@@ -1,109 +1,123 @@
-# KnowledgeBridge Foundry infrastructure
+# Terraform infrastructure
 
-`main.tf` looks up the manually created `knowledge-bridge` resource group and uses its location (currently Canada Central) to add a Microsoft Foundry account (`AIServices`, S0) with a `knowledge-bridge` project. The account and project use system-assigned identities. API-key authentication is disabled; development access uses a public endpoint with Entra authentication. Private networking remains a later infrastructure phase.
+Terraform reads an existing resource group and manages the Foundry and App Service resources inside it. It does not create the resource group or publish Python code.
 
-The default account/subdomain name includes a stable subscription hash. Override `foundry_account_name` if the name is already taken. Set `resource_group_name` to use a different existing group. Terraform does not create or manage the resource group. A `removed` block with `destroy = false` safely releases the previously tracked group from state on apply while preserving it in Azure; this requires Terraform 1.7 or later. Do not import the group.
+| Resource | Current configuration |
+| --- | --- |
+| Foundry account | AIServices, S0, system-assigned identity; Entra authentication |
+| Foundry project | `knowledge-bridge`, system-assigned identity |
+| User access | Project-scoped Foundry User assignments for `foundry_user_object_ids` |
+| Model deployment | `gpt-6.1-sol`, version `2026-09-29`, GlobalStandard, capacity 500 |
+| Saved agent | `knowledgebridge-agent`, referencing the managed model deployment |
+| MCP host | Linux App Service, Python 3.12, B1 plan, one worker, always on |
+| App settings | Shared Azure DevOps configuration and remote dependency build enabled |
 
-From `infra/`:
+These are desired settings in the files, not a live deployment status report. Capacity changes require a successful apply and sufficient regional subscription quota. For this model, capacity 500 is configured as 500,000 tokens/minute; it does not guarantee requests will avoid rate limits.
+
+The account name defaults to `knowledge-bridge-foundry-<subscription-hash>-v1`. The App Service name defaults to `knowledge-bridge-tools-<subscription-hash>`. Both can be overridden. Region follows the existing resource group's location.
+
+Search, Storage, SQL, queues, private endpoints, Teams integration, and the PDF pipeline are not provisioned here. Public network access is enabled for Foundry; the current App Service configuration does not enforce inbound MCP authentication.
+
+## Configure
+
+Requirements: Terraform 1.7 or later below 2.0, Azure CLI, and an identity permitted to create the resources and assign project roles. Provider constraints and selected versions are defined by `main.tf` and `.terraform.lock.hcl`.
+
+1. Manually create or select the resource group in the intended subscription.
+2. From the repository root, copy `sharedconf.example.json` to `sharedconf.json` and fill in Azure DevOps values. Terraform reads this file through `shared_config.tf`.
+3. From `infra`, copy `terraform.tfvars.example` to `terraform.tfvars` if starting a fresh checkout. Do not overwrite an existing configuration.
+4. Set `subscription_id`, `resource_group_name`, `agent_model_deployment`, `agent_mcp_url`, and authorized user object IDs for your deployment.
+
+Example values, with placeholders to replace:
+
+```hcl
+subscription_id        = "<subscription-id>"
+resource_group_name    = "knowledge-bridge"
+agent_model_deployment = "gpt-6.1-sol"
+agent_mcp_url          = "https://<app-default-domain>/mcp"
+foundry_user_object_ids = ["<user-object-id-in-this-tenant>"]
+```
+
+Find your user object ID in Microsoft Entra ID > Users > your user > Overview > Object ID, or run:
 
 ```powershell
 az login
-az account set --subscription "NEW-SUBSCRIPTION-ID"
-check the user id: az ad signed-in-user show --query id --output tsv
-terraform init
-terraform fmt -check
-terraform validate
-terraform plan -out="foundry.tfplan"
-# Review the plan: only Foundry resources may be created; the group is read and safely forgotten if previously tracked.
-terraform apply foundry.tfplan
-terraform output -raw foundry_project_endpoint
-```
-
-Terraform outputs the account ID, project ID, and project endpoint. Keep state and saved plans private. Previously saved plans predate the switch to an existing-group lookup. Generate a fresh plan before applying; do not apply an old plan.
-
-No model deployment or MCP hosting is included. Before creating the agent, deploy a compatible model in this Foundry account and grant the setup identity Foundry User (previously Azure AI User) access to the project. Configuring an authenticated MCP connection also requires the relevant project connection permissions. Resource-management Contributor access alone does not imply agent data-plane access.
-
-## Run the simple Python example
-
-See [src/README.md](../src/README.md). The local agent uses the Foundry model configured in `src/.env` and calls the two tools through MCP.
-
-From the repository root:
-
-```powershell
-src/.venv/Scripts/python.exe -m pip install -r src/requirements.txt
-src/.venv/Scripts/python.exe src/localagent.py "What is the status of SO-1002?"
-```
-
-## Verification (2026-11-24)
-
-Terraform formatting and validation passed with AzureRM 4.81.0. The current authenticated plan saved as `foundry.tfplan` reads the existing group and reports 2 to add, 0 to change, 0 to destroy; only the Foundry account and project are created. No apply was run. The local MCP client and Foundry model example were verified. The existing MCP smoke test passed discovery, both tool calls, missing records, and malformed inputs. Live agent creation and Foundry-to-MCP calls await a model deployment and hosted HTTPS MCP URL.
-
-## Recover a soft-deleted Foundry account
-
-Azure retains soft-deleted accounts and reserves their names. If apply returns `FlagMustBeSetForRestore`, recover the existing account and import it into Terraform rather than purging it. For the default KnowledgeBridge account, run from the repository root:
-
-```powershell
-az cognitiveservices account recover --name knowledge-bridge-foundry-46535bec --resource-group knowledge-bridge --location canadacentral --subscription 2f482561-182f-4bd5-840b-1dc7d21f0811
-terraform -chdir=infra import azurerm_cognitive_account.foundry /subscriptions/2f482561-182f-4bd5-840b-1dc7d21f0811/resourceGroups/knowledge-bridge/providers/Microsoft.CognitiveServices/accounts/knowledge-bridge-foundry-46535bec
-terraform -chdir=infra plan -out="foundry.tfplan"
-terraform -chdir=infra apply foundry.tfplan
-```
-
-Import only if the account is not already in state (`terraform -chdir=infra state list`). Use the actual account name and region if overridden. After recovery, generate a fresh plan; previously saved create plans are obsolete. The resource group remains externally managed.
-
-References: [Azure CLI account recovery](https://learn.microsoft.com/cli/azure/cognitiveservices/account#az-cognitiveservices-account-recover), [Terraform account import](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/cognitive_account).
-
-## Agent builder access
-
-Set `foundry_user_object_ids` to the Entra object IDs of users who need to build or use agents. Terraform assigns Foundry User at this project only. The local ignored `terraform.tfvars` includes the current developer; use `terraform.tfvars.example` as a template for other environments. Use the user object ID from the subscription tenant, especially for guest accounts.
-
-```powershell
+az account set --subscription "<subscription-id>"
 az ad signed-in-user show --query id -o tsv
-terraform -chdir=infra plan -out="foundry-access.tfplan"
-terraform -chdir=infra apply foundry-access.tfplan
 ```
 
-Owner or Contributor resource-management access does not replace Foundry agent data-plane access. Applying role assignments requires role-assignment permissions. After assignment, allow Azure RBAC propagation and refresh the Foundry portal; sign out and in again if the existing session remains stale.
+Use the ID from the subscription's tenant. Guest users can have different object IDs in different tenants. The current role resource expects users, not groups or service principals. Azure resource ownership alone does not necessarily grant Foundry agent data-plane permissions.
 
-[Foundry RBAC documentation](https://learn.microsoft.com/en-us/azure/foundry/concepts/rbac-foundry).
+The shared PAT requires Code: Read and permission to read the selected repository. It becomes an App Service environment variable. Terraform sensitivity redacts normal output but does not remove the PAT from state or saved plan files. Keep these files protected and out of Git. Configure suitable inbound access control for the hosted MCP server before supplying repository credentials.
 
-## Python MCP App Service
+## Plan and apply
 
-`app_service.tf` creates a Linux B1 App Service plan and Python 3.12 Web App in the existing resource group. HTTPS and TLS 1.2 are enforced, Always On is enabled, and FTP/basic publishing authentication is disabled. A system-assigned managed identity is available for future SQL, Storage, or other service permissions; no downstream access is granted by this configuration.
-
-The default app name is `knowledge-bridge-tools-46535bec`; override `app_service_name` if necessary. Estimated B1 Linux plan cost in Canada Central is approximately US$13/month for one instance, excluding other Azure services and data transfer. A paid plan continues billing while allocated, even before application code is deployed.
-
-From the repository root:
+From `C:\Code\knowledgebridge\infra`:
 
 ```powershell
-terraform -chdir=infra init
-terraform -chdir=infra validate
-terraform -chdir=infra plan -out="app-service.tfplan"
-terraform -chdir=infra apply app-service.tfplan
-terraform -chdir=infra output -raw app_service_url
+terraform init
+terraform workspace show
+terraform plan -out=changes.tfplan
+terraform apply changes.tfplan
+terraform output -raw foundry_project_endpoint
+terraform output -raw app_service_url
 ```
 
-This provisions hosting only. The Python MCP server still needs to be deployed with an HTTP entrypoint, startup configuration, and endpoint authentication before connecting a Foundry agent. The initial Web App URL is not yet an MCP endpoint. Local `src/.env` and agent/client files are not uploaded during resource creation.
-
-App Service provisioning completed successfully: 2 resources added, 0 changed, 0 destroyed. Azure reports the Web App as Running with HTTPS enabled. The existing resource group and Foundry resources were unchanged.
-
-- Web App: `knowledge-bridge-tools-46535bec`
-- App Service plan: `knowledge-bridge-tools-plan` (Linux B1, one instance)
-- URL: https://knowledge-bridge-tools-46535bec.azurewebsites.net
-- [Open the Web App in Azure Portal](https://portal.azure.com/#resource/subscriptions/2f482561-182f-4bd5-840b-1dc7d21f0811/resourceGroups/knowledge-bridge/providers/Microsoft.Web/sites/knowledge-bridge-tools-46535bec/overview)
-
-MCP application code has not been deployed to this Web App yet.
-
-## Subscription-specific Terraform state
-
-The Visual Studio Professional subscription (`69feff3c-2c0a-4c0f-b633-367ff3ca483d`) uses the workspace `subscription-69feff3c`.
-Its local, git-ignored variable overrides are in `subscription-69feff3c.tfvars`, including the user object ID for that tenant.
+Review the plan before applying, especially replacements and deletions. If using the local subscription override file, include it when planning:
 
 ```powershell
-cd C:\Code\knowledgebridge\infra
-terraform workspace select subscription-69feff3c
-terraform plan -var-file="subscription-69feff3c.tfvars" -out="subscription-69feff3c.tfplan"
-terraform apply "subscription-69feff3c.tfplan"
+terraform plan '-var-file=subscription-config.tfvars' -out=changes.tfplan
+terraform apply changes.tfplan
 ```
 
-The `default` workspace retains state for the original AMPM subscription (`2f482561-182f-4bd5-840b-1dc7d21f0811`). Switching workspaces does not switch variable defaults; always use subscription-specific variables and inspect the target subscription before applying. Do not apply the new-subscription configuration against the old workspace.
+`terraform.tfvars` loads automatically; a file named `subscription-config.tfvars` does not. Explicit var-file values override automatic values. Azure CLI subscription selection does not override Terraform's `subscription_id`. Check the selected workspace, state resource IDs, and variables before changing subscriptions; use separate state for independent deployments. Historical workspace names alone do not prove which subscription their state contains.
+
+The current code defaults to subscription `d91e42dc-66e4-4fe3-b7c7-6514252fa9d5` and resource group `knowledge-bridge`. The defaults resolve to account `knowledge-bridge-foundry-2450df37-v1` and App Service `knowledge-bridge-tools-2450`. Overrides can change these values; use outputs for the actual deployment.
+
+Run `terraform init` for an uninitialized directory or inconsistent provider lock selection. Ordinary variable, model capacity, or agent instruction edits need a new plan/apply, not reinitialization. Upgrade provider versions only deliberately.
+
+## Model and saved agent
+
+`azurerm_cognitive_deployment.agent_model` deploys the model to the Foundry account. `agent_model_deployment` controls its deployment name; the model catalog name and version are defined in the resource's `model` block. The saved agent references the deployment resource, so Terraform orders model creation before agent creation.
+
+Model capacity is set in the resource's `sku.capacity`. A token rate limit error concerns this deployment's quota, not App Service instance count. Multi-round repository exploration repeatedly sends growing context, so a small number of user questions can consume many model tokens. Review available quota before increasing capacity, reduce unnecessary context/tool rounds where appropriate, and respect retry delays. Publishing Python does not change model quota.
+
+The agent uses `Microsoft.Foundry/agents@v1`. Its `parent_id` is the project data-plane hostname and path without `https://`; it is not an Azure Resource Manager ID. The body includes `name` and `definition`.
+
+The MCP configuration is in `azapi_data_plane_resource.knowledgebridge_agent.body.definition.tools`:
+
+- `server_label` is `KnowledgeBridge_MCP_Tools` and must satisfy the API's identifier pattern.
+- `server_url` comes from `agent_mcp_url` and must be reachable by Foundry.
+- All three tools are allowlisted.
+- `require_approval.never.tool_names` currently includes all three; `always.tool_names` is empty.
+
+To require approval for `explore_source_code`, move it to the `always` list and remove it from `never`, then review/apply Terraform. Select the updated agent version in a fresh Foundry conversation. Instructions prohibit exposing source code, filenames, paths, and line references in business answers. The separate local `src/agent.py` has its own instructions and directly executes allowed tool calls.
+
+## Publish and verify the MCP server
+
+Terraform creates the host; publish the server using [the Python instructions](../src/README.md). The script uploads `app.py`, requirements, and tool modules, sets the Uvicorn startup command, and submits an asynchronous remote build. It does not upload `sharedconf.json` or the local AI client.
+
+For the current defaults:
+
+```powershell
+az webapp log deployment list -n knowledge-bridge-tools-2450 -g knowledge-bridge --query "[0].{status:status,complete:complete,progress:progress}" -o json
+az webapp log tail -n knowledge-bridge-tools-2450 -g knowledge-bridge
+```
+
+Select the correct Azure CLI subscription first. Deployment status 4 means build/deployment success; status 3 means failure. A successful deployment can still have a runtime startup problem: inspect Log stream and test the MCP protocol with `client.py --url https://<app-default-domain>/mcp`. A browser GET alone does not perform MCP initialization.
+
+## Common recovery checks
+
+| Error | Check and next step |
+| --- | --- |
+| Resource group not found | Verify Terraform subscription, group name, and var-file. The group must already exist. |
+| `PrincipalNotFound` | Resolve the user object ID in the subscription tenant; check assignment type and directory replication. |
+| Agent API 403 | Ensure the applying identity has the required Foundry project data-plane role; allow role propagation. |
+| `Project not found` | Compare the actual project endpoint, subscription, account, and project name. ARM success alone does not prove the data-plane route is ready. Persisting failures may need Azure support. |
+| `FlagMustBeSetForRestore` | The account name is held by a soft-deleted resource. Choose recovery or permanent purge deliberately; removing Terraform state does not purge Azure resources. |
+| Resource already exists | Import the matching live resource into the correct state instead of creating a duplicate. |
+| Model deployment 404 | Confirm the deployment exists in this account and its deployment name matches the agent setting. |
+| Model 429 | Check deployment token/request limits and regional subscription quota; review `sku.capacity` and retry delays. |
+| App Service quota failure | Check the selected plan SKU and region's subscription quota before changing capacity or location. |
+| ZIP deploy CLI 502 | Inspect deployment history first; the server may have accepted the upload. Inspect build logs before retrying. |
+
+`terraform plan -refresh-only` reviews drift for resources already tracked in state; it does not discover and import missing resources. `terraform state rm` forgets a resource without deleting it in Azure, and a subsequent normal plan may try to create it again. Preserve a protected state backup before state repairs.

@@ -1,52 +1,124 @@
-# Simple Foundry + MCP example
+# Python MCP server and local agent
+
+The server uses standalone `fastmcp` with the MCP SDK. Install the versions in [requirements.txt](requirements.txt) using Python 3.12 or 3.13. App Service is configured for Python 3.12.
+
+| File | Role |
+| --- | --- |
+| [knowledgebridge_tools/server.py](knowledgebridge_tools/server.py) | Creates the shared FastMCP instance and registers both tool modules |
+| [knowledgebridge_tools/exampletools.py](knowledgebridge_tools/exampletools.py) | Registers `get_inventory` and `get_order_status` demo tools |
+| [knowledgebridge_tools/srccode.py](knowledgebridge_tools/srccode.py) | Registers `explore_source_code` for Azure DevOps |
+| [knowledgebridge_tools/sharedconfig.py](knowledgebridge_tools/sharedconfig.py) | Loads the local shared configuration without overriding environment variables |
+| [app.py](app.py) | Exposes the MCP HTTP application at `/mcp` |
+| [client.py](client.py) | Lists tools and calls all three directly; prints raw results |
+| [agent.py](agent.py) | Calls a Foundry model and executes requested tools through the MCP client |
+| [publish.ps1](publish.ps1) | Packages and submits the server to App Service |
+
+## Install and run
+
+From `C:\Code\knowledgebridge\src`:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+.\.venv\Scripts\python.exe client.py
+```
+
+Copy the root `sharedconf.example.json` to `sharedconf.json` and fill it in to enable repository exploration. Inventory and order tools use demonstration data independently of repository access.
+
+Activation is optional when invoking the virtual environment interpreter directly. To activate it in PowerShell:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+.\.venv\Scripts\Activate.ps1
+```
+
+Run `deactivate` to leave it. After dependency changes, rerun the pip install command with the same interpreter used to start the client or server.
+
+## Local HTTP service
+
+Start this in one terminal:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000
+```
+
+Use a second terminal to test it:
+
+```powershell
+.\.venv\Scripts\python.exe client.py --url http://127.0.0.1:8000/mcp
+```
+
+Without `--url`, the client uses `MCP_SERVER_URL` from its environment or `.env`. If that is blank, it starts `knowledgebridge_tools/server.py --transport stdio` automatically using the same Python interpreter. HTTP connections require HTTPS except for loopback addresses. `MCP_AUTH_TOKEN`, when configured, is sent as a bearer token; the remote service must implement matching authentication.
+
+In stdio mode, stdout is reserved for MCP JSON-RPC. Use `logging` or stderr for diagnostics; a plain startup `print()` to stdout causes JSON parsing errors.
+
+## Local AI agent
+
+Set these values in `.env`, using `terraform output -raw foundry_project_endpoint` and the model deployment name configured in Terraform:
+
+```dotenv
+PROJECT_ENDPOINT=https://<account>.services.ai.azure.com/api/projects/<project>
+MODEL_DEPLOYMENT_NAME=gpt-6.1-sol
+MCP_SERVER_URL=
+MCP_AUTH_TOKEN=
+```
+
+Authenticate with an identity authorized for the project, then run:
+
+```powershell
+az login
+.\.venv\Scripts\python.exe agent.py "Does CRC Desktop support AI auto-billing?"
+.\.venv\Scripts\python.exe agent.py "Get inventory for KB-100 in SEA" --url http://127.0.0.1:8000/mcp
+```
+
+The local agent sends tool schemas to the deployed model, executes requested tools, and feeds results back until an answer is available, up to 16 model rounds. It does not invoke the saved `knowledgebridge-agent` resource. Its instructions are in `agent.py`; the saved agent's instructions are separately defined in `infra/main.tf`. Neither example implements durable conversation memory.
+
+## Repository exploration
+
+`explore_source_code` uses Azure DevOps Code Search and repository file APIs. It does not build a vector index, clone the repository, execute source code, or modify repository files. Code Search must be available and the selected branch indexed. The server needs outbound HTTPS access to `dev.azure.com` and `almsearch.dev.azure.com`.
+
+| Arguments | Behavior |
+| --- | --- |
+| `{"query": "AutoBilling", "max_results": 3}` | Search the configured repository; a nonempty query takes priority over path |
+| `{"path": "/"}` | List the root folder |
+| `{"path": "/src/Program.cs", "start_line": 1, "max_lines": 100}` | Read a bounded file section; replace the path with an actual result |
+
+Search results include matched file evidence and pagination metadata. Use `next_offset` as the next request's `offset`; offsets above 1000 require narrowing the query. Search page size is capped at 5 and file reads at 200 lines. Folder listings are bounded. Errors or incomplete indexing mean insufficient evidence, not proof a feature is absent.
+
+The tool returns structured dictionaries for search, folder, file, or error results. Source details are provided to the model for verification. Both agent instruction sets require a business answer starting with Supported, Partially supported, Not supported, or Insufficient evidence, and prohibit source code and source references in the answer. This is an instruction policy; enforce access permissions at the service boundary as well. The direct client deliberately prints raw tool output.
+
+## Publish to App Service
+
+Create or update the infrastructure using [infra/README.md](../infra/README.md), then from this directory run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1
+```
+
+To override the current deployment defaults:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1 -AppName "<app-name>" -ResourceGroup "<existing-group>" -SubscriptionId "<subscription-id>"
+```
+
+Use `-PackageOnly` to create `app.zip` without contacting Azure. The ZIP includes `app.py`, `requirements.txt`, and Python files under `knowledgebridge_tools/`; it excludes the local client, agent, configuration files, and virtual environment.
+
+The App Service startup command is:
 
 ```text
-src/
-  .env
-  requirements.txt
-  localagent.py
-  client.py
-  knowledgebridge_tools/
-    server.py
-    exampletools.py
+python -m uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
-- `server.py`: creates the MCP server and starts it.
-- `exampletools.py`: registers the inventory and order tools using `register_tools(mcp)`.
-- `client.py`: connects to the server through MCP.
-- `localagent.py`: asks the Foundry model a question and runs the tools it requests.
+The remote URL is `https://<app-default-domain>/mcp`. Replace the local URL with this address in Foundry's `agent_mcp_url` or the client's `--url`/`MCP_SERVER_URL`. The hosted process runs independently of your computer. `client.py` is not required on App Service.
 
-The flow is: **question -> Foundry model -> MCP client -> tool -> answer**.
+Publishing submits an asynchronous build; submission does not confirm build success. The script prints a deployment status command. Check deployment history before repeating an upload after a CLI 502. Use App Service Log stream or `az webapp log tail` for runtime output; Python `logger.info(...)` messages are server diagnostics.
 
-Your existing `.env` supplies `PROJECT_ENDPOINT` and `MODEL_DEPLOYMENT_NAME`.
+| Change | Required update |
+| --- | --- |
+| Hosted Python tool implementation or requirements | Run `publish.ps1` |
+| Shared Azure DevOps settings | Review and apply Terraform to update App Service environment variables |
+| Saved agent instructions, approval policy, or model capacity | Review and apply Terraform; no Python publication required |
+| Local agent instructions or `.env` | Restart the local agent |
 
-From the repository root:
-
-```powershell
-src/.venv/Scripts/python.exe -m pip install -r src/requirements.txt
-az login
-src/.venv/Scripts/python.exe src/localagent.py "What is the status of SO-1002?"
-```
-
-The agent automatically starts the local MCP server. All tool results are demo data.
-
-To call both tools directly without using a model:
-
-```powershell
-src/.venv/Scripts/python.exe src/client.py
-```
-
-To add more tools, define them inside `register_tools(mcp)` in `knowledgebridge_tools/exampletools.py` using `@mcp.tool()`. For another tool file, give it its own registration function and call that function with the same `mcp` object in `server.py`.
-
-## If the MCP connection closes during startup
-
-This example requires MCP SDK `>=1.30,<2`. MCP 2.x removed the `mcp.server.fastmcp` API. If a traceback points to `AppData/Roaming/Python/...`, you are using user-wide packages instead of this project environment.
-
-From the repository root, run:
-
-```powershell
-src/.venv/Scripts/python.exe src/client.py
-src/.venv/Scripts/python.exe src/localagent.py "Check KB-100 stock"
-```
-
-In VS Code, use **Python: Select Interpreter** and select `src/.venv/Scripts/python.exe`. Use the named **Foundry: agent with MCP tools** debug configuration. It explicitly selects that interpreter. No global package changes are required.
+Current saved-agent approval configuration automatically approves all three tools. To require confirmation for one tool, move its name from `never.tool_names` to `always.tool_names` under `require_approval` in `infra/main.tf`, apply Terraform, and use the updated agent version in a fresh playground conversation.
