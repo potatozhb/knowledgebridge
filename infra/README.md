@@ -8,6 +8,8 @@ From `infra/`:
 
 ```powershell
 az login
+az account set --subscription "NEW-SUBSCRIPTION-ID"
+check the user id: az ad signed-in-user show --query id --output tsv
 terraform init
 terraform fmt -check
 terraform validate
@@ -91,3 +93,17 @@ App Service provisioning completed successfully: 2 resources added, 0 changed, 0
 - [Open the Web App in Azure Portal](https://portal.azure.com/#resource/subscriptions/2f482561-182f-4bd5-840b-1dc7d21f0811/resourceGroups/knowledge-bridge/providers/Microsoft.Web/sites/knowledge-bridge-tools-46535bec/overview)
 
 MCP application code has not been deployed to this Web App yet.
+
+## Subscription-specific Terraform state
+
+The Visual Studio Professional subscription (`69feff3c-2c0a-4c0f-b633-367ff3ca483d`) uses the workspace `subscription-69feff3c`.
+Its local, git-ignored variable overrides are in `subscription-69feff3c.tfvars`, including the user object ID for that tenant.
+
+```powershell
+cd C:\Code\knowledgebridge\infra
+terraform workspace select subscription-69feff3c
+terraform plan -var-file="subscription-69feff3c.tfvars" -out="subscription-69feff3c.tfplan"
+terraform apply "subscription-69feff3c.tfplan"
+```
+
+The `default` workspace retains state for the original AMPM subscription (`2f482561-182f-4bd5-840b-1dc7d21f0811`). Switching workspaces does not switch variable defaults; always use subscription-specific variables and inspect the target subscription before applying. Do not apply the new-subscription configuration against the old workspace.

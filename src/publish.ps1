@@ -1,7 +1,7 @@
 param(
-    [string]$AppName = "knowledge-bridge-tools-4653",
+    [string]$AppName = "knowledge-bridge-tools-2450",
     [string]$ResourceGroup = "knowledge-bridge",
-    [string]$SubscriptionId = "2f482561-182f-4bd5-840b-1dc7d21f0811",
+    [string]$SubscriptionId = "d91e42dc-66e4-4fe3-b7c7-6514252fa9d5",
     [switch]$PackageOnly
 )
 
@@ -53,7 +53,8 @@ function Invoke-Azure {
 Invoke-Azure account set --subscription $SubscriptionId
 Invoke-Azure webapp config set --resource-group $ResourceGroup --name $AppName --startup-file "python -m uvicorn app:app --host 0.0.0.0 --port 8000" --output none
 Invoke-Azure webapp config appsettings set --resource-group $ResourceGroup --name $AppName --settings SCM_DO_BUILD_DURING_DEPLOYMENT=true --output none
-Invoke-Azure webapp deploy --resource-group $ResourceGroup --name $AppName --src-path $zipPath --type zip --track-status false
+Invoke-Azure webapp deploy --resource-group $ResourceGroup --name $AppName --src-path $zipPath --type zip --async true --track-status false
 
-Write-Host "Code published. Allow 2-3 minutes for App Service to start."
+Write-Host "Deployment submitted. Azure builds dependencies in the background; this does not yet confirm build success."
+Write-Host "Check build status: az webapp log deployment list --subscription $SubscriptionId --resource-group $ResourceGroup --name $AppName --query '[?is_temp==``false``] | [0].{status:status,complete:complete,progress:progress}' -o json"
 Write-Host "Find your MCP URL under App Service > Overview > Default domain, then append /mcp."

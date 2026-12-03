@@ -25,7 +25,7 @@ provider "azapi" {
 variable "subscription_id" {
   description = "Subscription containing the KnowledgeBridge resource group."
   type        = string
-  default     = "2f482561-182f-4bd5-840b-1dc7d21f0811"
+  default     = "d91e42dc-66e4-4fe3-b7c7-6514252fa9d5"
 }
 
 variable "resource_group_name" {
@@ -64,7 +64,7 @@ variable "foundry_project_name" {
 }
 
 locals {
-  foundry_account_name = coalesce(var.foundry_account_name, "knowledge-bridge-foundry-${substr(sha256(var.subscription_id), 0, 8)}")
+  foundry_account_name = coalesce(var.foundry_account_name, "knowledge-bridge-foundry-${substr(sha256(var.subscription_id), 0, 8)}-v1")
 }
 
 resource "azurerm_cognitive_account" "foundry" {
@@ -128,13 +128,29 @@ resource "azurerm_role_assignment" "foundry_user" {
 
 
 variable "agent_model_deployment" {
-  description = "Name of an existing Foundry model deployment."
+  description = "Name of the Foundry model deployment managed by Terraform."
   type        = string
 }
 
 variable "agent_mcp_url" {
   description = "URL of the MCP server to be used by the Foundry agent."
   type        = string
+}
+
+resource "azurerm_cognitive_deployment" "agent_model" {
+  name                 = var.agent_model_deployment
+  cognitive_account_id = azurerm_cognitive_account.foundry.id
+
+  model {
+    format  = "OpenAI"
+    name    = "gpt-6.1-sol"
+    version = "2026-09-29"
+  }
+
+  sku {
+    name     = "GlobalStandard"
+    capacity = 500 # 500,000 tokens/minute for this model.
+  }
 }
 
 resource "azapi_data_plane_resource" "knowledgebridge_agent" {
@@ -146,7 +162,7 @@ resource "azapi_data_plane_resource" "knowledgebridge_agent" {
     name = "knowledgebridge-agent"
     definition = {
       kind = "prompt"
-      model = var.agent_model_deployment
+      model = azurerm_cognitive_deployment.agent_model.name
       instructions = <<-TEXT
         You are KnowledgeBridge. Answer application capability questions in plain business language, using repository evidence to establish what the application actually supports.
 
