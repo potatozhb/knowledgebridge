@@ -4,14 +4,24 @@ The server uses standalone `fastmcp` with the MCP SDK. Install the versions in [
 
 | File | Role |
 | --- | --- |
-| [knowledgebridge_tools/server.py](knowledgebridge_tools/server.py) | Creates the shared FastMCP instance and registers both tool modules |
-| [knowledgebridge_tools/exampletools.py](knowledgebridge_tools/exampletools.py) | Registers `get_inventory` and `get_order_status` demo tools |
-| [knowledgebridge_tools/srccode.py](knowledgebridge_tools/srccode.py) | Registers `explore_source_code` for Azure DevOps |
-| [knowledgebridge_tools/sharedconfig.py](knowledgebridge_tools/sharedconfig.py) | Loads the local shared configuration without overriding environment variables |
-| [app.py](app.py) | Exposes the MCP HTTP application at `/mcp` |
-| [client.py](client.py) | Lists tools and calls all three directly; prints raw results |
-| [agent.py](agent.py) | Calls a Foundry model and executes requested tools through the MCP client |
+| [knowledgebridge/server.py](knowledgebridge/server.py) | Creates the shared FastMCP instance and registers both tool modules |
+| [knowledgebridge/tools/demo.py](knowledgebridge/tools/demo.py) | Registers `get_inventory` and `get_order_status` demo tools |
+| [knowledgebridge/tools/source_code.py](knowledgebridge/tools/source_code.py) | Registers `explore_source_code` for Azure DevOps |
+| [knowledgebridge/middleware/authentication.py](knowledgebridge/middleware/authentication.py) | Creates the JWT verifier and enforces tool permissions |
+| [knowledgebridge/config.py](knowledgebridge/config.py) | Loads the local shared configuration without overriding environment variables |
+| [knowledgebridge/app.py](knowledgebridge/app.py) | Exposes the MCP HTTP application at `/mcp` |
+| [knowledgebridge/client.py](knowledgebridge/client.py) | Lists tools and calls all three directly; prints raw results |
+| [knowledgebridge/agent.py](knowledgebridge/agent.py) | Calls a Foundry model and executes requested tools through the MCP client |
 | [publish.ps1](publish.ps1) | Packages and submits the server to App Service |
+
+All Python code lives in the `knowledgebridge` package. Tool modules are grouped under `tools/`; configuration is shared in `config.py`, and authentication lives under `middleware/`. Launch modules with `python -m` from this directory. The root `pyproject.toml` also supports `python -m pip install -e .` from the repository root, after which these modules can be launched from any directory. Keep the existing `.venv` and `.env` here.
+
+Run the local regression checks from the repository root:
+
+```powershell
+$env:PYTHONPATH = "src"
+.\src\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
 
 ## Install and run
 
@@ -21,7 +31,7 @@ From `C:\Code\knowledgebridge\src`:
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env
-.\.venv\Scripts\python.exe client.py
+.\.venv\Scripts\python.exe -m knowledgebridge.client
 ```
 
 Copy the root `sharedconf.example.json` to `sharedconf.json` and fill it in to enable repository exploration. Inventory and order tools use demonstration data independently of repository access.
@@ -40,16 +50,16 @@ Run `deactivate` to leave it. After dependency changes, rerun the pip install co
 Start this in one terminal:
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn knowledgebridge.app:app --host 127.0.0.1 --port 8000
 ```
 
 Use a second terminal to test it:
 
 ```powershell
-.\.venv\Scripts\python.exe client.py --url http://127.0.0.1:8000/mcp
+.\.venv\Scripts\python.exe -m knowledgebridge.client --url http://127.0.0.1:8000/mcp
 ```
 
-Without `--url`, the client uses `MCP_SERVER_URL` from its environment or `.env`. If that is blank, it starts `knowledgebridge_tools/server.py --transport stdio` automatically using the same Python interpreter. HTTP connections require HTTPS except for loopback addresses. `MCP_AUTH_TOKEN`, when configured, is sent as a bearer token; the remote service must implement matching authentication.
+Without `--url`, the client uses `MCP_SERVER_URL` from its environment or `.env`. If that is blank, it starts `python -m knowledgebridge.server --transport stdio` automatically using the same Python interpreter. HTTP connections require HTTPS except for loopback addresses. `MCP_AUTH_TOKEN`, when configured, is sent as a bearer token; the remote service must implement matching authentication.
 
 In stdio mode, stdout is reserved for MCP JSON-RPC. Use `logging` or stderr for diagnostics; a plain startup `print()` to stdout causes JSON parsing errors.
 
@@ -68,8 +78,8 @@ Authenticate with an identity authorized for the project, then run:
 
 ```powershell
 az login
-.\.venv\Scripts\python.exe agent.py "Does CRC Desktop support AI auto-billing?"
-.\.venv\Scripts\python.exe agent.py "Get inventory for KB-100 in SEA" --url http://127.0.0.1:8000/mcp
+.\.venv\Scripts\python.exe -m knowledgebridge.agent "Does CRC Desktop support AI auto-billing?"
+.\.venv\Scripts\python.exe -m knowledgebridge.agent "Get inventory for KB-100 in SEA" --url http://127.0.0.1:8000/mcp
 ```
 
 The local agent sends tool schemas to the deployed model, executes requested tools, and feeds results back until an answer is available, up to 16 model rounds. It does not invoke the saved `knowledgebridge-agent` resource. Its instructions are in `agent.py`; the saved agent's instructions are separately defined in `infra/main.tf`. Neither example implements durable conversation memory.
@@ -102,12 +112,12 @@ To override the current deployment defaults:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1 -AppName "<app-name>" -ResourceGroup "<existing-group>" -SubscriptionId "<subscription-id>"
 ```
 
-Use `-PackageOnly` to create `app.zip` without contacting Azure. The ZIP includes `app.py`, `requirements.txt`, and Python files under `knowledgebridge_tools/`; it excludes the local client, agent, configuration files, and virtual environment.
+Use `-PackageOnly` to create `app.zip` without contacting Azure. The ZIP includes `requirements.txt` and the Python server modules under `knowledgebridge/`; it excludes the local client, agent, configuration files, and virtual environment.
 
 The App Service startup command is:
 
 ```text
-python -m uvicorn app:app --host 0.0.0.0 --port 8000
+python -m uvicorn knowledgebridge.app:app --host 0.0.0.0 --port 8000
 ```
 
 The remote URL is `https://<app-default-domain>/mcp`. Replace the local URL with this address in Foundry's `agent_mcp_url` or the client's `--url`/`MCP_SERVER_URL`. The hosted process runs independently of your computer. `client.py` is not required on App Service.

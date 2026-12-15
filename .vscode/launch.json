@@ -6,36 +6,40 @@
       "type": "debugpy",
       "request": "launch",
       "python": "${workspaceFolder}/src/.venv/Scripts/python.exe",
-      "program": "${workspaceFolder}/src/client.py",
-      "console": "integratedTerminal"
+      "console": "integratedTerminal",
+      "module": "knowledgebridge.client",
+      "cwd": "${workspaceFolder}/src"
     },
     {
       "name": "MCP: server (HTTP)",
       "type": "debugpy",
       "request": "launch",
       "python": "${workspaceFolder}/src/.venv/Scripts/python.exe",
-      "program": "${workspaceFolder}/src/knowledgebridge_tools/server.py",
-      "console": "integratedTerminal"
+      "console": "integratedTerminal",
+      "module": "knowledgebridge.server",
+      "cwd": "${workspaceFolder}/src"
     },
     {
       "name": "MCP: client (HTTP, server must be running)",
       "type": "debugpy",
       "request": "launch",
       "python": "${workspaceFolder}/src/.venv/Scripts/python.exe",
-      "program": "${workspaceFolder}/src/client.py",
       "args": [
         "--url",
         "http://127.0.0.1:8000/mcp"
       ],
-      "console": "integratedTerminal"
+      "console": "integratedTerminal",
+      "module": "knowledgebridge.client",
+      "cwd": "${workspaceFolder}/src"
     },
     {
       "name": "Foundry: agent with MCP tools",
       "type": "debugpy",
       "request": "launch",
       "python": "${workspaceFolder}/src/.venv/Scripts/python.exe",
-      "program": "${workspaceFolder}/src/localagent.py",
-      "console": "integratedTerminal"
+      "console": "integratedTerminal",
+      "module": "knowledgebridge.agent",
+      "cwd": "${workspaceFolder}/src"
     }
   ]
 }

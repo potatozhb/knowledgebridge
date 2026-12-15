@@ -6,24 +6,24 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-if (Test-Path -LiteralPath (Join-Path $PSScriptRoot "app.py")) {
-    $sourcePath = $PSScriptRoot
-} elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot "src/app.py")) {
-    $sourcePath = Join-Path $PSScriptRoot "src"
-} else {
-    throw "Cannot find app.py beside this script or inside its src folder."
-}
+$sourcePath = $PSScriptRoot
+$packagePath = Join-Path $sourcePath "knowledgebridge"
 $zipPath = Join-Path $sourcePath "app.zip"
+if (-not (Test-Path -LiteralPath (Join-Path $packagePath "app.py"))) {
+    throw "Cannot find knowledgebridge/app.py beside this script."
+}
 
-# Only these files are shipped. Local clients, .env, and .venv stay local.
+# Ship the server package only. Local clients, .env, and .venv stay local.
 $files = @(
-    Get-Item -LiteralPath (Join-Path $sourcePath "app.py")
     Get-Item -LiteralPath (Join-Path $sourcePath "requirements.txt")
-    Get-ChildItem -LiteralPath (Join-Path $sourcePath "knowledgebridge_tools") -Filter "*.py" -File -Recurse |
-        Where-Object { $_.FullName -notmatch '[\\/]__pycache__[\\/]' }
+    Get-ChildItem -LiteralPath $packagePath -Filter "*.py" -File -Recurse |
+        Where-Object {
+            $_.FullName -notmatch '[\\/]__pycache__[\\/]' -and
+            $_.Name -notin @("agent.py", "client.py")
+        }
 )
-if ((Get-Item -LiteralPath (Join-Path $sourcePath "app.py")).Length -eq 0) {
-    throw "src/app.py is empty. Save the HTTP entry point before publishing."
+if ((Get-Item -LiteralPath (Join-Path $packagePath "app.py")).Length -eq 0) {
+    throw "knowledgebridge/app.py is empty. Save the HTTP entry point before publishing."
 }
 
 Add-Type -AssemblyName System.IO.Compression
@@ -51,7 +51,7 @@ function Invoke-Azure {
 }
 
 Invoke-Azure account set --subscription $SubscriptionId
-Invoke-Azure webapp config set --resource-group $ResourceGroup --name $AppName --startup-file "python -m uvicorn app:app --host 0.0.0.0 --port 8000" --output none
+Invoke-Azure webapp config set --resource-group $ResourceGroup --name $AppName --startup-file "python -m uvicorn knowledgebridge.app:app --host 0.0.0.0 --port 8000" --output none
 Invoke-Azure webapp config appsettings set --resource-group $ResourceGroup --name $AppName --settings SCM_DO_BUILD_DURING_DEPLOYMENT=true --output none
 Invoke-Azure webapp deploy --resource-group $ResourceGroup --name $AppName --src-path $zipPath --type zip --async true --track-status false
 

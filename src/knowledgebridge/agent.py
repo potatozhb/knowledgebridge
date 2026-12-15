@@ -1,11 +1,11 @@
-﻿"""Ask a Foundry model a question and execute its tool calls through MCP."""
+"""Ask a Foundry model a question and execute its tool calls through MCP."""
 
 import argparse
 import asyncio
 import json
 import os
 
-from client import ALLOWED_TOOLS, call_tool, connect
+from .client import ALLOWED_TOOLS, call_tool, connect
 
 INSTRUCTIONS = """You are KnowledgeBridge. Answer application capability questions in plain business language, using repository evidence to establish what the application actually supports.
 

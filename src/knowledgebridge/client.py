@@ -5,17 +5,17 @@ from contextlib import asynccontextmanager
 import asyncio
 import json
 import os
-from pathlib import Path
 import sys
 from urllib.parse import urlsplit
 
-from dotenv import load_dotenv
 import httpx2 as httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
-load_dotenv(Path(__file__).with_name(".env"), encoding="utf-8-sig")
+from .config import SOURCE_ROOT, load_local_env
+
+load_local_env()
 ALLOWED_TOOLS = {"get_inventory", "get_order_status", "explore_source_code"}
 
 
@@ -41,7 +41,8 @@ async def connect(url: str | None = None):
     else:
         parameters = StdioServerParameters(
             command=sys.executable,
-            args=[str(Path(__file__).parent / "knowledgebridge_tools" / "server.py"), "--transport", "stdio"],
+            args=["-m", "knowledgebridge.server", "--transport", "stdio"],
+            cwd=str(SOURCE_ROOT),
         )
         async with stdio_client(parameters) as (read, write):
             async with ClientSession(read, write) as session:

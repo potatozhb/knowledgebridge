@@ -22,7 +22,7 @@ Find your App Service name:
 az webapp list --resource-group knowledge-bridge --query "[].name" -o tsv
 
 Configure startup and dependency installation
-az webapp config set --resource-group knowledge-bridge --name $appName --startup-file "python -m uvicorn app:app --host 0.0.0.0 --port 8000"
+az webapp config set --resource-group knowledge-bridge --name $appName --startup-file "python -m uvicorn knowledgebridge.app:app --host 0.0.0.0 --port 8000"
 
 az webapp config appsettings set --resource-group knowledge-bridge --name $appName --settings SCM_DO_BUILD_DURING_DEPLOYMENT=true
 
@@ -33,8 +33,9 @@ Run this from C:\Code\knowledgebridge\src:
 from pathlib import Path
 from zipfile import ZipFile
 
-files = [Path("app.py"), Path("requirements.txt")]
-files += list(Path("knowledgebridge_tools").glob("*.py"))
+files = [Path("requirements.txt")]
+files += [p for p in Path("knowledgebridge").rglob("*.py")
+          if "__pycache__" not in p.parts and p.name not in {"agent.py", "client.py"}]
 
 with ZipFile("app.zip", "w") as archive:
     for file in files:
@@ -56,10 +57,10 @@ $mcpUrl = "https://$webHost/mcp"
 $mcpUrl
 
 Test using your local client:
-python client.py --url $mcpUrl
+python -m knowledgebridge.client --url $mcpUrl
 
 Or use your local agent:
-python localagent.py "Check inventory for KB-100" --url $mcpUrl
+python -m knowledgebridge.agent "Check inventory for KB-100" --url $mcpUrl
 
 To use Azure by default, put the printed URL in your local .env:
 MCP_SERVER_URL=https://YOUR-ACTUAL-APP-HOSTNAME/mcp

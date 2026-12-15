@@ -9,5 +9,8 @@ locals {
     # Sensitive hides this value in CLI output; Terraform state still contains it.
     AZURE_DEVOPS_PAT    = sensitive(tostring(local.shared_config.AZURE_DEVOPS_PAT))
     AZURE_DEVOPS_BRANCH = tostring(lookup(local.shared_config, "AZURE_DEVOPS_BRANCH", ""))
+
+    MCP_TENANT_ID       = tostring(local.shared_config.MCP_TENANT_ID)
+    MCP_API_CLIENT_ID   = tostring(local.shared_config.MCP_API_CLIENT_ID)
   }
 }

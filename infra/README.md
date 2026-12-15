@@ -90,11 +90,11 @@ The MCP configuration is in `azapi_data_plane_resource.knowledgebridge_agent.bod
 - All three tools are allowlisted.
 - `require_approval.never.tool_names` currently includes all three; `always.tool_names` is empty.
 
-To require approval for `explore_source_code`, move it to the `always` list and remove it from `never`, then review/apply Terraform. Select the updated agent version in a fresh Foundry conversation. Instructions prohibit exposing source code, filenames, paths, and line references in business answers. The separate local `src/agent.py` has its own instructions and directly executes allowed tool calls.
+To require approval for `explore_source_code`, move it to the `always` list and remove it from `never`, then review/apply Terraform. Select the updated agent version in a fresh Foundry conversation. Instructions prohibit exposing source code, filenames, paths, and line references in business answers. The separate local `src/knowledgebridge/agent.py` has its own instructions and directly executes allowed tool calls.
 
 ## Publish and verify the MCP server
 
-Terraform creates the host; publish the server using [the Python instructions](../src/README.md). The script uploads `app.py`, requirements, and tool modules, sets the Uvicorn startup command, and submits an asynchronous remote build. It does not upload `sharedconf.json` or the local AI client.
+Terraform creates the host; publish the server using [the Python instructions](../src/README.md). The script uploads requirements and the `knowledgebridge/` server package, sets the Uvicorn startup command, and submits an asynchronous remote build. It does not upload `sharedconf.json` or the local AI client.
 
 For the current defaults:
 
@@ -103,7 +103,7 @@ az webapp log deployment list -n knowledge-bridge-tools-2450 -g knowledge-bridge
 az webapp log tail -n knowledge-bridge-tools-2450 -g knowledge-bridge
 ```
 
-Select the correct Azure CLI subscription first. Deployment status 4 means build/deployment success; status 3 means failure. A successful deployment can still have a runtime startup problem: inspect Log stream and test the MCP protocol with `client.py --url https://<app-default-domain>/mcp`. A browser GET alone does not perform MCP initialization.
+Select the correct Azure CLI subscription first. Deployment status 4 means build/deployment success; status 3 means failure. A successful deployment can still have a runtime startup problem: inspect Log stream and test the MCP protocol with `python -m knowledgebridge.client --url https://<app-default-domain>/mcp`. A browser GET alone does not perform MCP initialization.
 
 ## Common recovery checks
 

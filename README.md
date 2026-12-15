@@ -22,14 +22,14 @@ cd src
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env
-.\.venv\Scripts\python.exe client.py
+.\.venv\Scripts\python.exe -m knowledgebridge.client
 ```
 
 Fill in `sharedconf.json` for Azure DevOps access. Fill in `src/.env` with the Foundry project endpoint and model deployment name before running the local AI agent:
 
 ```powershell
 az login
-.\.venv\Scripts\python.exe agent.py "Does CRC Desktop support AI auto-billing?"
+.\.venv\Scripts\python.exe -m knowledgebridge.agent "Does CRC Desktop support AI auto-billing?"
 ```
 
 Leave `MCP_SERVER_URL` blank to automatically start the local MCP server over stdio. See [Python instructions](src/README.md) for HTTP mode, virtual environment activation, tool arguments, and deployment.
@@ -38,7 +38,7 @@ Leave `MCP_SERVER_URL` blank to automatically start the local MCP server over st
 
 [Terraform instructions](infra/README.md) cover the Foundry account/project, user roles, model deployment, saved agent, and Linux App Service. The current model configuration is `gpt-6.1-sol`, version `2026-09-29`, `GlobalStandard`, capacity `500`. This describes the code; changes take effect only after a reviewed Terraform apply.
 
-App Service hosts `app.py`, `requirements.txt`, and `knowledgebridge_tools/`. Publish Python code separately:
+App Service hosts `requirements.txt` and the `knowledgebridge/` server package. Publish Python code separately:
 
 ```powershell
 cd C:\Code\knowledgebridge\src
@@ -152,7 +152,7 @@ These paths describe the target application layout. The current implementation c
 | Backend sync worker / `src/KnowledgeBridge.SyncWorker/` | Keep Search synchronized with PDF additions, updates, and deletions | Consume `pdf-sync` lifecycle jobs; coordinate indexer runs; persist document/chunk mappings and tombstones; remove all deleted/obsolete chunks; reconcile missing blobs; enforce operation ordering; implement retries, visibility renewal, poison jobs, and replay. | New/replaced PDFs are searchable; deleted originals leave no searchable chunks; duplicate/out-of-order jobs and worker restarts cannot resurrect deleted content; failed sync is visible and replayable. |
 | PDF sync queues / Azure Storage Queue | Buffer document lifecycle jobs independently of API and worker availability | Provision private `pdf-sync` and `pdf-sync-poison` queues; grant API send and worker processing/poison-send roles; define create/update/delete schema, lifecycle revisions, retry limits, and replay ownership. | Jobs survive API/worker restarts; only authorized identities can send or process them; exhausted jobs can be investigated and replayed. |
 | Azure AI Search / `search/` | Index PDFs from Azure Storage and retrieve authorized content | Define the managed-identity Blob data source, indexer, schedule, index, and any skillset; approve the private Storage link; define text/vector fields, ACL filters, citations, and ranking. Validate permission filtering with the Foundry integration. | A Teams-submitted PDF in Blob Storage becomes searchable with correct citations and permissions; unauthorized content is excluded. |
-| Python tool server / `src/knowledgebridge_tools/` | Expose business operations through MCP | Implement a remote MCP endpoint with typed schemas; expose read-only inventory tools and selected API adapters; validate tokens, caller roles, and trusted user context; enforce timeouts, pagination, result limits, and redacted audit logs. | Foundry can discover and call tools over the selected network path; invalid requests and unauthorized access are rejected. |
+| Python tool server / `src/knowledgebridge/` | Expose business operations through MCP | Implement a remote MCP endpoint with typed schemas; expose read-only inventory tools and selected API adapters; validate tokens, caller roles, and trusted user context; enforce timeouts, pagination, result limits, and redacted audit logs. | Foundry can discover and call tools over the selected network path; invalid requests and unauthorized access are rejected. |
 | Inventory read service / `src/KnowledgeBridge.Inventory/` | Domain boundary for inventory reads | Define inventory DTOs and endpoints; implement parameterized queries, stock/warehouse filters, pagination, authorization, and managed identity SQL access; separate database and transport concerns. | Approved inventory queries return accurate bounded results; callers cannot submit SQL or perform writes. |
 | Other internal APIs / adapters in the Python tool project | Connect existing business systems | Inventory endpoints and owners; document schemas and authentication; implement one adapter per system; define retry rules, rate limits, timeouts, and permission checks. Treat existing APIs as dependencies rather than resources to recreate. | Each adapter has contract coverage, an owner, and predictable handling of outages and access denial. |
 | Azure SQL / schema/migrations in `database/` | Store inventory data | Define or map the existing schema; add required indexes and migrations; configure Entra-only authentication, private access, backups, and a restricted database user for the inventory identity. | Inventory identity can select approved tables/views and cannot modify data; query performance and restore procedures are verified. |
