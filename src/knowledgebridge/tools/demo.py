@@ -64,3 +64,9 @@ def register_tools(mcp: FastMCP) -> None:
             "order_id": order_id,
             **(order or {}),
         }
+
+
+if __name__ == "__main__":
+    demo_mcp = FastMCP("KnowledgeBridge Demo")
+    register_tools(demo_mcp)
+    demo_mcp.run(transport="stdio", show_banner=False)

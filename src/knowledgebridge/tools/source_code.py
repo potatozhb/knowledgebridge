@@ -241,3 +241,19 @@ def register_tools(mcp: FastMCP) -> None:
             return {"error": f"Azure DevOps returned HTTP {error.response.status_code}."}
         except httpx.RequestError:
             return {"error": "Could not reach Azure DevOps. Check the server's network access."}
+
+if __name__ == "__main__":
+    # Direct file execution puts tools/ on sys.path instead of src/.
+    if not __package__:
+        import sys
+        from pathlib import Path
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+    from knowledgebridge.config import load_local_env, load_shared_config
+
+    load_shared_config()
+    load_local_env()
+    mcp = FastMCP("KnowledgeBridge Source Browser")
+    register_tools(mcp)
+    mcp.run(transport="stdio", show_banner=False)
