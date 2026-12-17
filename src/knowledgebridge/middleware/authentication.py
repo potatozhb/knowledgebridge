@@ -43,6 +43,7 @@ def get_allowed_tools():
         return set()
 
     caller_id = claims.get("oid")
+    print(f"Caller ID: {caller_id}")
     if not isinstance(caller_id, str):
         return set()
 
@@ -54,6 +55,7 @@ class ToolAuthorizationMiddleware(Middleware):
         tools = await call_next(context)
         allowed = get_allowed_tools()
 
+        print(f"Allowed tools for caller: {allowed}")
         return [
             tool for tool in tools
             if tool.name in allowed

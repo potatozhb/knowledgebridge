@@ -31,6 +31,20 @@
       "console": "integratedTerminal",
       "module": "knowledgebridge.client",
       "cwd": "${workspaceFolder}/src"
+    }
+    ,
+    {
+      "name": "MCP: client (Azure server test)",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/src/.venv/Scripts/python.exe",
+      "args": [
+        "--url",
+        "https://knowledge-bridge-tools-2450.azurewebsites.net/mcp"
+      ],
+      "console": "integratedTerminal",
+      "module": "knowledgebridge.client",
+      "cwd": "${workspaceFolder}/src"
     },
     {
       "name": "Foundry: agent with MCP tools",
