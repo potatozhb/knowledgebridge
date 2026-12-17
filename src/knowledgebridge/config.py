@@ -16,7 +16,8 @@ SHARED_KEYS = (
     "AZURE_DEVOPS_PAT",
     "AZURE_DEVOPS_BRANCH",
     "MCP_TENANT_ID",
-    "MCP_API_CLIENT_ID",
+    "MCP_API_ID",
+    "MCP_CLIENT_ID",
 )
 
 

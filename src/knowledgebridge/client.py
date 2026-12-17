@@ -7,17 +7,44 @@ import json
 import os
 import sys
 from urllib.parse import urlsplit
+import msal
 
 import httpx2 as httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
-from .config import SOURCE_ROOT, load_local_env
+from .config import SOURCE_ROOT, load_local_env, load_shared_config
 
+load_shared_config()
 load_local_env()
-ALLOWED_TOOLS = {"get_inventory", "get_order_status", "explore_source_code"}
 
+ALLOWED_TOOLS = {"get_inventory", "get_order_status", "explore_source_code"}
+_identity_app = None
+
+def acquire_mcp_token() -> str:
+    global _identity_app
+    tenant_id = os.environ.get("MCP_TENANT_ID")
+    client_id = os.environ.get("MCP_CLIENT_ID")
+    api_id = os.environ.get("MCP_API_ID")
+    scopes = [f"api://{api_id}/access_as_user"]
+    if _identity_app is None:
+        _identity_app = msal.PublicClientApplication(
+            client_id, 
+            authority=f"https://login.microsoftonline.com/{tenant_id}"
+            )
+    accounts = _identity_app.get_accounts()
+    result = None
+
+    if len(accounts) == 1:
+        result = _identity_app.acquire_token_silent(scopes, account=accounts[0])
+    if not result or "access_token" not in result:
+        result = _identity_app.acquire_token_interactive(scopes)
+
+    if "access_token" not in result:
+        raise RuntimeError("Failed to acquire access token for MCP.")
+
+    return result["access_token"]
 
 @asynccontextmanager
 async def connect(url: str | None = None):
@@ -30,9 +57,9 @@ async def connect(url: str | None = None):
             raise ValueError("MCP_SERVER_URL must be an HTTP(S) URL without embedded credentials")
         if parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise ValueError("Remote MCP endpoints require HTTPS")
-        token = os.environ.get("MCP_AUTH_TOKEN")
-        print(f"Using authentication token: {token is not None}")
-        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        token = await asyncio.to_thread(acquire_mcp_token)
+        print(f"Using authentication token: {token}")
+        headers = {"Authorization": f"Bearer {token}"}
         async with httpx.AsyncClient(headers=headers, timeout=90) as http:
             async with streamable_http_client(url, http_client=http) as (read, write):
                 async with ClientSession(read, write) as session:

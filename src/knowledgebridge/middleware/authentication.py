@@ -8,9 +8,9 @@ from fastmcp.server.middleware import Middleware
 
 def create_authenticator():
     tenant_id = os.environ.get("MCP_TENANT_ID")
-    client_id = os.environ.get("MCP_API_CLIENT_ID")
+    client_id = os.environ.get("MCP_API_ID")
     if not tenant_id or not client_id:
-        raise ValueError("MCP_TENANT_ID and MCP_API_CLIENT_ID must be set in the environment.")
+        raise ValueError("MCP_TENANT_ID and MCP_API_ID must be set in the environment.")
 
     return JWTVerifier(
         jwks_uri=f"https://login.microsoftonline.com/{tenant_id}/discovery/v2.0/keys",
@@ -24,7 +24,7 @@ TOOL_PERMISSIONS = {
         "get_inventory",
         "get_order_status",
     },
-    "f9b67165-975a-4d07-8207-aa160f0e3ceb": {
+    "7254ab60-7933-449b-a1ae-a44ed174b888": {# joe user id
         "get_inventory",
         "get_order_status",
         "explore_source_code",

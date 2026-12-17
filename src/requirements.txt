@@ -6,3 +6,4 @@ azure-identity>=1.25,<2
 python-dotenv>=1.2,<2
 httpx2>=2.12,<3
 uvicorn>=0.35,<1
+msal>=1.31,<2
