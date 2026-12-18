@@ -22,13 +22,13 @@ class ConfigurationTests(unittest.TestCase):
             path = Path(directory) / "sharedconf.json"
             path.write_text(json.dumps({
                 "MCP_TENANT_ID": "from-file",
-                "MCP_API_CLIENT_ID": "client",
+                "MCP_API_ID": "client",
                 "UNKNOWN_SETTING": "ignored",
             }), encoding="utf-8-sig")
             with patch.dict(os.environ, {"MCP_TENANT_ID": "explicit"}, clear=True):
                 config.load_shared_config(path)
                 self.assertEqual(os.environ["MCP_TENANT_ID"], "explicit")
-                self.assertEqual(os.environ["MCP_API_CLIENT_ID"], "client")
+                self.assertEqual(os.environ["MCP_API_ID"], "client")
                 self.assertNotIn("UNKNOWN_SETTING", os.environ)
 
 
@@ -39,11 +39,14 @@ class PackageTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {
             "MCP_SERVER_URL": "",
             "MCP_TENANT_ID": "00000000-0000-0000-0000-000000000001",
-            "MCP_API_CLIENT_ID": "00000000-0000-0000-0000-000000000002",
+            "MCP_API_ID": "00000000-0000-0000-0000-000000000002",
         }):
             async with connect() as session:
-                # Stdio provides no JWT; authorization should hide all tools.
-                self.assertEqual((await session.list_tools()).tools, [])
+                # Stdio provides no JWT; only public demo tools are available.
+                self.assertEqual(
+                    {tool.name for tool in (await session.list_tools()).tools},
+                    {"get_inventory", "get_order_status"},
+                )
 
     async def test_app_import_and_registered_tool_calls(self):
         from fastmcp import Client

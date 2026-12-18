@@ -26,7 +26,8 @@
       "python": "${workspaceFolder}/src/.venv/Scripts/python.exe",
       "args": [
         "--url",
-        "http://127.0.0.1:8000/mcp"
+        "http://127.0.0.1:8000/mcp",
+        "--anonymous"
       ],
       "console": "integratedTerminal",
       "module": "knowledgebridge.client",

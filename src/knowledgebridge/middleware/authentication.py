@@ -4,6 +4,43 @@ from fastmcp.server.auth.providers.jwt import JWTVerifier
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import Middleware
+from mcp.server.auth.middleware.auth_context import AuthContextMiddleware
+from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend
+from starlette.authentication import AuthenticationError
+from starlette.middleware import Middleware as HTTPMiddleware
+from starlette.middleware.authentication import AuthenticationMiddleware
+from starlette.responses import JSONResponse
+
+
+class OptionalBearerAuthBackend(BearerAuthBackend):
+    """Allow absent credentials, but reject supplied credentials that fail validation."""
+
+    async def authenticate(self, conn):
+        if "authorization" not in conn.headers:
+            return None
+        result = await super().authenticate(conn)
+        if result is None:
+            raise AuthenticationError("Invalid or expired bearer token")
+        return result
+
+
+def authentication_error(conn, exc):
+    return JSONResponse(
+        {"error": "invalid_token"},
+        status_code=401,
+        headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+    )
+
+
+def create_http_auth_middleware():
+    return [
+        HTTPMiddleware(
+            AuthenticationMiddleware,
+            backend=OptionalBearerAuthBackend(create_authenticator()),
+            on_error=authentication_error,
+        ),
+        HTTPMiddleware(AuthContextMiddleware),
+    ]
 
 
 def create_authenticator():
@@ -19,13 +56,13 @@ def create_authenticator():
         algorithm="RS256",
     )
 
+PUBLIC_TOOLS = {"get_inventory"}
+
 TOOL_PERMISSIONS = {
     "example_id":{
-        "get_inventory",
         "get_order_status",
     },
     "7254ab60-7933-449b-a1ae-a44ed174b888": {# joe user id
-        "get_inventory",
         "get_order_status",
         "explore_source_code",
     },
@@ -35,7 +72,7 @@ def get_allowed_tools():
     token = get_access_token()
 
     if token is None:
-        return set()
+        return PUBLIC_TOOLS.copy()
 
     claims = token.claims or {}
 
@@ -43,11 +80,10 @@ def get_allowed_tools():
         return set()
 
     caller_id = claims.get("oid")
-    print(f"Caller ID: {caller_id}")
     if not isinstance(caller_id, str):
-        return set()
+        return PUBLIC_TOOLS.copy()
 
-    return TOOL_PERMISSIONS.get(caller_id, set())
+    return PUBLIC_TOOLS | TOOL_PERMISSIONS.get(caller_id, set())
 
 
 class ToolAuthorizationMiddleware(Middleware):
@@ -55,7 +91,6 @@ class ToolAuthorizationMiddleware(Middleware):
         tools = await call_next(context)
         allowed = get_allowed_tools()
 
-        print(f"Allowed tools for caller: {allowed}")
         return [
             tool for tool in tools
             if tool.name in allowed

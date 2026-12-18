@@ -63,6 +63,31 @@ Without `--url`, the client uses `MCP_SERVER_URL` from its environment or `.env`
 
 In stdio mode, stdout is reserved for MCP JSON-RPC. Use `logging` or stderr for diagnostics; a plain startup `print()` to stdout causes JSON parsing errors.
 
+## Public and authenticated access
+
+The same `/mcp` endpoint supports anonymous and signed-in callers. `PUBLIC_TOOLS`
+in `knowledgebridge/middleware/authentication.py` exposes the two sample-data tools,
+`get_inventory` and `get_order_status`, to everyone. A valid Entra token adds the
+tools listed for the user's object ID in `TOOL_PERMISSIONS`. `explore_source_code`
+requires an explicitly permitted user. Tool permissions apply both to discovery
+and direct calls. Stdio callers have anonymous permissions.
+
+HTTP authentication is optional middleware: missing credentials allow public
+access, while supplied invalid or expired credentials return HTTP 401. Tokens
+still undergo signature, issuer, audience, and expiration validation. Set
+`MCP_TENANT_ID` and `MCP_API_ID` for the server's verifier, including when accepting
+anonymous callers.
+
+The local HTTP client signs in by default. To connect anonymously:
+
+```powershell
+.\.venv\Scripts\python.exe -m knowledgebridge.client --url http://127.0.0.1:8000/mcp --anonymous
+```
+
+Restart the local service after changing permissions. Run `publish.ps1` to deploy
+the updated Python service; the existing Foundry OAuth connection can continue
+using signed-in access.
+
 ## Local AI agent
 
 Set these values in `.env`, using `terraform output -raw foundry_project_endpoint` and the model deployment name configured in Terraform:

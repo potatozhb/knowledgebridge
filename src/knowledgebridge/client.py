@@ -47,7 +47,7 @@ def acquire_mcp_token() -> str:
     return result["access_token"]
 
 @asynccontextmanager
-async def connect(url: str | None = None):
+async def connect(url: str | None = None, *, anonymous: bool = False):
     """Yield an initialized session, cleaning up its transport on exit."""
     url = url or os.environ.get("MCP_SERVER_URL")
     print(f"Connecting to MCP at {url or 'local stdio server'}...")
@@ -57,9 +57,10 @@ async def connect(url: str | None = None):
             raise ValueError("MCP_SERVER_URL must be an HTTP(S) URL without embedded credentials")
         if parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise ValueError("Remote MCP endpoints require HTTPS")
-        token = await asyncio.to_thread(acquire_mcp_token)
-        print(f"Using authentication token: {token}")
-        headers = {"Authorization": f"Bearer {token}"}
+        headers = {}
+        if not anonymous:
+            token = await asyncio.to_thread(acquire_mcp_token)
+            headers["Authorization"] = f"Bearer {token}"
         async with httpx.AsyncClient(headers=headers, timeout=90) as http:
             async with streamable_http_client(url, http_client=http) as (read, write):
                 async with ClientSession(read, write) as session:
@@ -91,8 +92,8 @@ async def call_tool(session: ClientSession, name: str, arguments: dict) -> str:
     return "\n".join(block.text for block in result.content if block.type == "text")
 
 
-async def main(url: str | None = None):
-    async with connect(url) as session:
+async def main(url: str | None = None, *, anonymous: bool = False):
+    async with connect(url, anonymous=anonymous) as session:
         tools = (await session.list_tools()).tools
         print("Available tools:", ", ".join(tool.name for tool in tools))
         for name, arguments in [
@@ -107,4 +108,6 @@ async def main(url: str | None = None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", help="Optional HTTP MCP endpoint; default: local server over stdio")
-    asyncio.run(main(parser.parse_args().url))
+    parser.add_argument("--anonymous", action="store_true", help="Connect without signing in")
+    args = parser.parse_args()
+    asyncio.run(main(args.url, anonymous=args.anonymous))

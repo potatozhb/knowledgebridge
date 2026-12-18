@@ -1,9 +1,5 @@
 """ASGI entry point for the KnowledgeBridge HTTP service."""
 
-from .server import mcp
+from .server import create_http_app
 
-app = mcp.http_app(
-    path="/mcp",
-    stateless_http=True,
-    json_response=True,
-)
+app = create_http_app()
