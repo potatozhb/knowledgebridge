@@ -4,3 +4,6 @@ foundry_user_object_ids = []
 
 # Optional globally unique App Service name override.
 # app_service_name = "knowledge-bridge-tools-your-suffix"
+
+# Optional extra Web callbacks. The managed Foundry connection's callback is automatic.
+foundry_oauth_redirect_uris = []

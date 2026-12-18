@@ -1,13 +1,17 @@
 terraform {
   required_version = ">= 1.7, < 2.0"
   required_providers {
+    azuread = {
+      source  = "hashicorp/azuread"
+      version = ">= 3.0, < 4.0"
+    }
     azurerm = {
       source  = "hashicorp/azurerm"
       version = ">= 4.81, < 5.0"
     }
-    
+
     azapi = {
-      source ="Azure/azapi"
+      source  = "Azure/azapi"
       version = ">= 2.9, < 3.0"
     }
   }
@@ -20,6 +24,12 @@ provider "azurerm" {
 
 provider "azapi" {
   subscription_id = var.subscription_id
+}
+
+data "azurerm_client_config" "current" {}
+
+provider "azuread" {
+  tenant_id = data.azurerm_client_config.current.tenant_id
 }
 
 variable "subscription_id" {
@@ -161,8 +171,8 @@ resource "azapi_data_plane_resource" "knowledgebridge_agent" {
   body = {
     name = "knowledgebridge-agent"
     definition = {
-      kind = "prompt"
-      model = azurerm_cognitive_deployment.agent_model.name
+      kind         = "prompt"
+      model        = azurerm_cognitive_deployment.agent_model.name
       instructions = <<-TEXT
         You are KnowledgeBridge. Answer application capability questions in plain business language, using repository evidence to establish what the application actually supports.
 
@@ -181,13 +191,14 @@ resource "azapi_data_plane_resource" "knowledgebridge_agent" {
       TEXT
       tools = [
         {
-          type = "mcp"
-          server_label = "KnowledgeBridge_MCP_Tools"
-          server_url = var.agent_mcp_url
-          allowed_tools = ["get_inventory", "get_order_status", "explore_source_code"]
+          type                  = "mcp"
+          server_label          = "KnowledgeBridge_MCP_Tools"
+          server_url            = var.agent_mcp_url
+          project_connection_id = azapi_resource.mcp_connection.name
+          allowed_tools         = ["get_inventory", "get_order_status", "explore_source_code"]
           require_approval = {
-            never ={
-              tool_names = ["get_inventory", "get_order_status","explore_source_code"]
+            never = {
+              tool_names = ["get_inventory", "get_order_status", "explore_source_code"]
             }
             always = {
               tool_names = []
@@ -199,7 +210,8 @@ resource "azapi_data_plane_resource" "knowledgebridge_agent" {
   }
 
   depends_on = [
-    azurerm_role_assignment.foundry_user
+    azurerm_role_assignment.foundry_user,
+    azuread_application_redirect_uris.foundry
   ]
 
 }

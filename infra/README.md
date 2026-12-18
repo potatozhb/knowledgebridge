@@ -16,7 +16,7 @@ These are desired settings in the files, not a live deployment status report. Ca
 
 The account name defaults to `knowledge-bridge-foundry-<subscription-hash>-v1`. The App Service name defaults to `knowledge-bridge-tools-<subscription-hash>`. Both can be overridden. Region follows the existing resource group's location.
 
-Search, Storage, SQL, queues, private endpoints, Teams integration, and the PDF pipeline are not provisioned here. Public network access is enabled for Foundry; the current App Service configuration does not enforce inbound MCP authentication.
+Search, Storage, SQL, queues, private endpoints, Teams integration, and the PDF pipeline are not provisioned here. Public network access is enabled for Foundry. The Python application verifies MCP bearer tokens and applies its tool permission map.
 
 ## Configure
 
@@ -75,6 +75,46 @@ The current code defaults to subscription `d91e42dc-66e4-4fe3-b7c7-6514252fa9d5`
 
 Run `terraform init` for an uninitialized directory or inconsistent provider lock selection. Ordinary variable, model capacity, or agent instruction edits need a new plan/apply, not reinitialization. Upgrade provider versions only deliberately.
 
+## MCP app registrations and Foundry OAuth
+
+`authentication.tf` creates two single-tenant Entra app registrations and their service principals:
+
+- `knowledgebridge-mcp-server` exposes the delegated `access_as_user` scope at `api://<mcp_api_id>` and issues v2 access tokens for the Python JWT verifier.
+- `knowledgebridge-mcp-client` requests that permission. Foundry uses its Web callbacks and client secret; the local MSAL public client uses `http://localhost` without a secret.
+
+The deploying identity needs permission to register applications in the subscription's tenant, in addition to its Azure resource permissions. User consent is requested during login; tenant policy might require an administrator to grant consent. Terraform does not grant tenant-wide admin consent.
+
+Terraform also creates the `knowledgebridge-mcp-oauth` project connection with OAuth Identity Passthrough and attaches it to the saved agent through `project_connection_id`. The connection uses the managed client ID and secret, tenant OAuth endpoints, and `access_as_user offline_access` scopes. Its target is `agent_mcp_url`; keep that set to the hosted `/mcp` endpoint.
+
+After reviewing and applying the plan, inspect the connection name and OAuth settings:
+
+```powershell
+terraform output foundry_mcp_oauth
+terraform output mcp_connection_name
+```
+
+There is no need to enter the secret in the portal. Terraform stores it in state and saved plans; keep them protected. To rotate it, plan with `-replace=azuread_application_password.mcp_client`, then review/apply; Terraform updates the connection too. `terraform output -raw mcp_client_secret` remains available for manual configuration of a separate connection.
+
+Terraform reads the connection's generated `redirectUrl` and registers it under the client app's **Web** platform before updating the agent. Optional callbacks for additional connections can be supplied in `terraform.tfvars`:
+
+```hcl
+foundry_oauth_redirect_uris = ["https://<additional-exact-callback-url-from-foundry>"]
+```
+
+Leave this list empty when using only the managed connection. Avoid editing callbacks only in the portal: a subsequent apply restores the managed callback and this list.
+
+App Service automatically receives `MCP_TENANT_ID` and `MCP_API_ID` from the managed registrations; those keys in `sharedconf.json` no longer control the hosted identity. Applying this change switches the hosted API audience and configures the saved agent's OAuth connection; update local configuration to match. Existing app registrations and manually created connections are not imported or deleted by this change.
+
+For local use, update the existing identity settings in `sharedconf.json` with the outputs below. Explicit environment variables take precedence; the client loads shared configuration before `src/.env`, so `.env` does not override keys already supplied by shared configuration. Do not add the Foundry secret to the Python public client.
+
+```powershell
+terraform output -raw mcp_tenant_id   # MCP_TENANT_ID
+terraform output -raw mcp_api_id      # MCP_API_ID
+terraform output -raw mcp_client_id   # MCP_CLIENT_ID
+```
+
+Verify by selecting the updated saved agent version in Foundry, starting a new conversation, completing OAuth sign-in, and requesting inventory for `KB-100` in `SEA`. Expect a successful tool response after consent. The authenticated user's object ID must also be allowed in `TOOL_PERMISSIONS` in `src/knowledgebridge/middleware/authentication.py`; successful authentication alone does not grant tool access. Each user completes their own OAuth consent flow; the client secret does not authorize the agent to bypass user permissions.
+
 ## Model and saved agent
 
 `azurerm_cognitive_deployment.agent_model` deploys the model to the Foundry account. `agent_model_deployment` controls its deployment name; the model catalog name and version are defined in the resource's `model` block. The saved agent references the deployment resource, so Terraform orders model creation before agent creation.
@@ -87,6 +127,7 @@ The MCP configuration is in `azapi_data_plane_resource.knowledgebridge_agent.bod
 
 - `server_label` is `KnowledgeBridge_MCP_Tools` and must satisfy the API's identifier pattern.
 - `server_url` comes from `agent_mcp_url` and must be reachable by Foundry.
+- `project_connection_id` references the managed `knowledgebridge-mcp-oauth` OAuth connection.
 - All three tools are allowlisted.
 - `require_approval.never.tool_names` currently includes all three; `always.tool_names` is empty.
 
