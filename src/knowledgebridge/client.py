@@ -19,7 +19,7 @@ from .config import SOURCE_ROOT, load_local_env, load_shared_config
 load_shared_config()
 load_local_env()
 
-ALLOWED_TOOLS = {"get_inventory", "get_order_status", "explore_source_code"}
+ALLOWED_TOOLS = {"get_inventory", "admin_get_order_status", "explore_source_code"}
 _identity_app = None
 
 def acquire_mcp_token() -> str:
@@ -46,6 +46,24 @@ def acquire_mcp_token() -> str:
 
     return result["access_token"]
 
+
+async def report_http_error(response: httpx.Response) -> None:
+    """Preserve HTTP failure details that the MCP transport otherwise hides."""
+    if response.status_code < 400:
+        return
+    hint = ""
+    if response.status_code == 401:
+        hint = " The server rejected authentication. Check local MCP_TENANT_ID and MCP_API_ID against the deployed server."
+    elif response.status_code == 403:
+        hint = " Access was denied. Check App Service access restrictions and authentication settings."
+    elif response.status_code >= 500:
+        hint = " Check App Service runtime and deployment logs."
+    print(
+        f"MCP HTTP error: {response.request.method} returned HTTP {response.status_code}.{hint}",
+        file=sys.stderr,
+    )
+
+
 @asynccontextmanager
 async def connect(url: str | None = None, *, anonymous: bool = False):
     """Yield an initialized session, cleaning up its transport on exit."""
@@ -61,7 +79,9 @@ async def connect(url: str | None = None, *, anonymous: bool = False):
         if not anonymous:
             token = await asyncio.to_thread(acquire_mcp_token)
             headers["Authorization"] = f"Bearer {token}"
-        async with httpx.AsyncClient(headers=headers, timeout=90) as http:
+        async with httpx.AsyncClient(
+            headers=headers, timeout=90, event_hooks={"response": [report_http_error]}
+        ) as http:
             async with streamable_http_client(url, http_client=http) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
@@ -98,7 +118,7 @@ async def main(url: str | None = None, *, anonymous: bool = False):
         print("Available tools:", ", ".join(tool.name for tool in tools))
         for name, arguments in [
             ("get_inventory", {"sku": "KB-100", "warehouse": "SEA"}),
-            ("get_order_status", {"order_id": "SO-1002"}),
+            ("admin_get_order_status", {"order_id": "SO-1002"}),
             ("explore_source_code", {"query": "AutoBilling", "max_results": 3}),
         ]:
             print(f"\n{name}:")

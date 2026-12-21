@@ -40,7 +40,7 @@ def register_tools(mcp: FastMCP) -> None:
         """Look up DEMO stock for a SKU and warehouse. This is sample data, not live inventory."""
         sku, warehouse = sku.upper(), warehouse.upper()
         stock = INVENTORY.get((sku, warehouse))
-        logger.info("Looking up inventory for %s at %s", sku, warehouse)
+        logger.info("Public tool: Looking up inventory for %s at %s", sku, warehouse)
         return {
             "source": "demo",
             "found": stock is not None,
@@ -51,13 +51,13 @@ def register_tools(mcp: FastMCP) -> None:
 
 
     @mcp.tool(annotations=READ_ONLY)
-    def get_order_status(
+    def admin_get_order_status(
         order_id: Annotated[str, Field(min_length=4, max_length=32, pattern=r"^[Ss][Oo]-[0-9]+$")],
     ) -> dict:
         """Look up DEMO order status by order ID. This is sample data, not a live business system."""
         order_id = order_id.upper()
         order = ORDERS.get(order_id)
-        logger.info("Looking up order status for %s", order_id)
+        logger.info("Admin tool only: Looking up order status for %s", order_id)
         return {
             "source": "demo",
             "found": order is not None,

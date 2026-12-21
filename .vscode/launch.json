@@ -27,7 +27,7 @@
       "args": [
         "--url",
         "http://127.0.0.1:8000/mcp",
-        "--anonymous"
+        // "--anonymous"
       ],
       "console": "integratedTerminal",
       "module": "knowledgebridge.client",

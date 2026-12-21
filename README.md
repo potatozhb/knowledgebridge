@@ -7,7 +7,7 @@ The implemented tools are:
 | Tool | Purpose | Data source |
 | --- | --- | --- |
 | `get_inventory` | Look up a SKU and warehouse | Demonstration data |
-| `get_order_status` | Look up an order | Demonstration data |
+| `admin_get_order_status` | Look up an order | Demonstration data |
 | `explore_source_code` | Search and inspect a repository to answer application capability questions | Azure DevOps repository |
 
 The source-code tool retrieves repository evidence internally. Agent instructions require plain business answers, without source code, filenames, paths, or line references. Direct `client.py` calls print raw tool results for development.

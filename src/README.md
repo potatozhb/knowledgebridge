@@ -5,7 +5,7 @@ The server uses standalone `fastmcp` with the MCP SDK. Install the versions in [
 | File | Role |
 | --- | --- |
 | [knowledgebridge/server.py](knowledgebridge/server.py) | Creates the shared FastMCP instance and registers both tool modules |
-| [knowledgebridge/tools/demo.py](knowledgebridge/tools/demo.py) | Registers `get_inventory` and `get_order_status` demo tools |
+| [knowledgebridge/tools/demo.py](knowledgebridge/tools/demo.py) | Registers `get_inventory` and `admin_get_order_status` demo tools |
 | [knowledgebridge/tools/source_code.py](knowledgebridge/tools/source_code.py) | Registers `explore_source_code` for Azure DevOps |
 | [knowledgebridge/middleware/authentication.py](knowledgebridge/middleware/authentication.py) | Creates the JWT verifier and enforces tool permissions |
 | [knowledgebridge/config.py](knowledgebridge/config.py) | Loads the local shared configuration without overriding environment variables |
@@ -66,11 +66,12 @@ In stdio mode, stdout is reserved for MCP JSON-RPC. Use `logging` or stderr for 
 ## Public and authenticated access
 
 The same `/mcp` endpoint supports anonymous and signed-in callers. `PUBLIC_TOOLS`
-in `knowledgebridge/middleware/authentication.py` exposes the two sample-data tools,
-`get_inventory` and `get_order_status`, to everyone. A valid Entra token adds the
-tools listed for the user's object ID in `TOOL_PERMISSIONS`. `explore_source_code`
-requires an explicitly permitted user. Tool permissions apply both to discovery
-and direct calls. Stdio callers have anonymous permissions.
+in `knowledgebridge/middleware/authentication.py` exposes `get_inventory` to
+everyone. A valid Entra token with the configured tenant and a string object ID
+adds `explore_source_code` from `USER_TOOLS`. Users whose object IDs appear in
+`ADMIN_GROUPS` also receive `admin_get_order_status` from `ADMIN_TOOLS`. Tool
+permissions apply both to discovery and direct calls. Stdio callers have
+anonymous permissions.
 
 HTTP authentication is optional middleware: missing credentials allow public
 access, while supplied invalid or expired credentials return HTTP 401. Tokens

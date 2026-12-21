@@ -45,7 +45,7 @@ class PackageTests(unittest.IsolatedAsyncioTestCase):
                 # Stdio provides no JWT; only public demo tools are available.
                 self.assertEqual(
                     {tool.name for tool in (await session.list_tools()).tools},
-                    {"get_inventory", "get_order_status"},
+                    {"get_inventory"},
                 )
 
     async def test_app_import_and_registered_tool_calls(self):
@@ -57,13 +57,13 @@ class PackageTests(unittest.IsolatedAsyncioTestCase):
             server = importlib.import_module("knowledgebridge.server")
             app = importlib.import_module("knowledgebridge.app")
             self.assertIsNotNone(app.app)
-        allowed = {"get_inventory", "get_order_status", "explore_source_code"}
+        allowed = {"get_inventory", "admin_get_order_status", "explore_source_code"}
         with patch.object(authentication, "get_allowed_tools", return_value=allowed):
             async with Client(server.mcp) as client:
                 self.assertEqual({tool.name for tool in await client.list_tools()}, allowed)
                 result = await client.call_tool("get_inventory", {"sku": "KB-100", "warehouse": "SEA"})
                 self.assertEqual(result.data["available"], 24)
-                result = await client.call_tool("get_order_status", {"order_id": "SO-1002"})
+                result = await client.call_tool("admin_get_order_status", {"order_id": "SO-1002"})
                 self.assertEqual(result.data["status"], "shipped")
         # The reorganization must preserve denial for unauthenticated callers.
         with patch.object(authentication, "get_allowed_tools", return_value=set()):

@@ -56,17 +56,22 @@ def create_authenticator():
         algorithm="RS256",
     )
 
+
+ADMIN_GROUPS = {
+    "7254ab60-7933-449b-a1ae-a44ed174b888", #joe user id
+    "example_id"
+}
+
 PUBLIC_TOOLS = {"get_inventory"}
 
-TOOL_PERMISSIONS = {
-    "example_id":{
-        "get_order_status",
-    },
-    "7254ab60-7933-449b-a1ae-a44ed174b888": {# joe user id
-        "get_order_status",
-        "explore_source_code",
-    },
+ADMIN_TOOLS = {    
+    "admin_get_order_status"
 }
+
+USER_TOOLS = {
+    "explore_source_code"
+}
+
 
 def get_allowed_tools():
     token = get_access_token()
@@ -83,7 +88,10 @@ def get_allowed_tools():
     if not isinstance(caller_id, str):
         return PUBLIC_TOOLS.copy()
 
-    return PUBLIC_TOOLS | TOOL_PERMISSIONS.get(caller_id, set())
+    if caller_id in ADMIN_GROUPS:
+        return PUBLIC_TOOLS | ADMIN_TOOLS | USER_TOOLS
+    
+    return PUBLIC_TOOLS | USER_TOOLS
 
 
 class ToolAuthorizationMiddleware(Middleware):
