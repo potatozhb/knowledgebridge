@@ -114,6 +114,68 @@ The local agent sends tool schemas to the deployed model, executes requested too
 
 `explore_source_code` uses Azure DevOps Code Search and repository file APIs. It does not build a vector index, clone the repository, execute source code, or modify repository files. Code Search must be available and the selected branch indexed. The server needs outbound HTTPS access to `dev.azure.com` and `almsearch.dev.azure.com`.
 
+Configure `SOURCE_REPOSITORIES_JSON` as a readable object in the root
+`sharedconf.json` (see `sharedconf.example.json`):
+
+```json
+"SOURCE_REPOSITORIES_JSON": {
+  "desktop": {
+    "description": "Desktop UI and local workflows",
+    "organization": "your-organization",
+    "project": "your-project",
+    "repository": "your-desktop-repository",
+    "branch": "main",
+    "pat": "<PAT-for-this-repository-organization>"
+  },
+  "billing": {
+    "description": "Billing services and invoice generation",
+    "organization": "your-organization",
+    "project": "your-project",
+    "repository": "your-billing-repository",
+    "branch": "main",
+    "pat": "<PAT-for-this-repository-organization>"
+  }
+}
+```
+
+The local loader serializes the object to an environment variable. Terraform
+does the same for App Service; no escaped JSON string is needed in the file.
+An empty or omitted branch uses the repository's default branch. Each repository
+can specify its own `pat` with Code Read scope and repository access in that
+organization. An omitted, empty, or whitespace-only `pat` falls back to
+`AZURE_DEVOPS_PAT`. If both are empty, the tool returns an error. PATs stay server-side and
+are excluded from repository discovery responses. Terraform marks the repository
+JSON sensitive, but its state and saved plans still contain the credentials.
+Keep `sharedconf.json`, state, and plans out of Git. Existing tool authorization applies to the whole
+catalog: users allowed to call `explore_source_code` can explore every configured
+repository. Repository-specific user permissions are not implemented.
+
+Use `{"list_repositories": true}` to discover aliases and descriptions, then
+`{"repository": "desktop", "query": "AutoBilling"}` to search. Reuse the alias
+for file reads, for example `{"repository": "desktop", "path": "/src/App.cs"}`.
+Search several repositories with separate calls. When multiple repositories are
+configured, an omitted alias returns the catalog without searching; a single
+repository is selected automatically. Successful search, folder, and file
+responses include `repository_alias`. Invalid configuration or unknown aliases
+return errors before contacting Azure DevOps. When the setting is absent or
+blank, the original `AZURE_DEVOPS_*` repository settings remain supported.
+
+The demo client searches each configured repository sequentially by default and
+calls only tools exposed to the current user. To search one repository, run from
+`src` (replace `desktop` with a configured alias):
+
+```powershell
+.\.venv\Scripts\python.exe -m knowledgebridge.client --url http://127.0.0.1:8000/mcp --repository desktop --query AutoBilling
+```
+
+VS Code launch configurations set `PYDEVD_USE_SYS_MONITORING=0` to avoid the
+Python 3.13/debugpy dummy-thread shutdown issue. This changes debugger tracing
+only; restart the debugger session after changing the setting.
+
+After editing the shared configuration, restart the local process. For Azure,
+review/apply Terraform to update App Service settings. Publish Python changes
+separately using `publish.ps1`.
+
 | Arguments | Behavior |
 | --- | --- |
 | `{"query": "AutoBilling", "max_results": 3}` | Search the configured repository; a nonempty query takes priority over path |

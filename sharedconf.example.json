@@ -3,5 +3,15 @@
   "AZURE_DEVOPS_PROJECT": "your-project",
   "AZURE_DEVOPS_REPOSITORY": "your-repository",
   "AZURE_DEVOPS_PAT": "",
-  "AZURE_DEVOPS_BRANCH": ""
+  "AZURE_DEVOPS_BRANCH": "",
+  "SOURCE_REPOSITORIES_JSON": {
+    "default": {
+      "description": "Application source code",
+      "organization": "your-organization",
+      "project": "your-project",
+      "repository": "your-repository",
+      "branch": "",
+      "pat": ""
+    }
+  }
 }

@@ -12,6 +12,18 @@ from knowledgebridge import config
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_repository_object_is_serialized_without_overriding_environment(self):
+        repositories = {"desktop": {"repository": "Desktop"}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sharedconf.json"
+            path.write_text(json.dumps({"SOURCE_REPOSITORIES_JSON": repositories}), encoding="utf-8")
+            with patch.dict(os.environ, {}, clear=True):
+                config.load_shared_config(path)
+                self.assertEqual(json.loads(os.environ["SOURCE_REPOSITORIES_JSON"]), repositories)
+                os.environ["SOURCE_REPOSITORIES_JSON"] = '{"existing": {}}'
+                config.load_shared_config(path)
+                self.assertEqual(os.environ["SOURCE_REPOSITORIES_JSON"], '{"existing": {}}')
+
     def test_local_paths_still_point_to_source_and_repository(self):
         root = Path(__file__).resolve().parents[1]
         self.assertEqual(config.SOURCE_ROOT, root / "src")

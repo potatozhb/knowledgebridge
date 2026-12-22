@@ -1,8 +1,9 @@
-"""Browse one configured Azure DevOps Git repository without executing its code."""
+"""Browse configured Azure DevOps Git repositories without executing their code."""
 
 import json
 import logging
 import os
+import re
 from pathlib import PurePosixPath
 from typing import Annotated
 from urllib.parse import quote
@@ -14,6 +15,44 @@ from pydantic import Field
 
 logger = logging.getLogger(__name__)
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+
+def _repositories() -> dict:
+    raw = os.environ.get("SOURCE_REPOSITORIES_JSON", "").strip()
+    if raw:
+        try:
+            repositories = json.loads(raw)
+        except json.JSONDecodeError:
+            raise ValueError("SOURCE_REPOSITORIES_JSON must contain a valid JSON object.") from None
+        if not isinstance(repositories, dict) or not repositories:
+            raise ValueError("SOURCE_REPOSITORIES_JSON must be a nonempty object of repository aliases.")
+    else:
+        repositories = {"default": {
+            "organization": os.environ.get("AZURE_DEVOPS_ORGANIZATION", ""),
+            "project": os.environ.get("AZURE_DEVOPS_PROJECT", ""),
+            "repository": os.environ.get("AZURE_DEVOPS_REPOSITORY", ""),
+            "branch": os.environ.get("AZURE_DEVOPS_BRANCH", ""),
+            "description": "Default configured source repository",
+        }}
+    validated = {}
+    for alias, entry in repositories.items():
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", alias) or not isinstance(entry, dict):
+            raise ValueError("Repository aliases must contain 1-64 letters, digits, underscores, or hyphens and map to objects.")
+        values = {}
+        for key in ("organization", "project", "repository", "branch", "description", "pat"):
+            if key == "pat" and key not in entry:
+                continue
+            value = entry.get(key, "")
+            if not isinstance(value, str) or any(ord(char) < 32 for char in value):
+                raise ValueError(f"Repository {alias}: {key} must be a string without control characters.")
+            values[key] = value.strip()
+        for key in ("organization", "project", "repository"):
+            if not values[key]:
+                raise ValueError(f"Repository {alias}: {key} is required.")
+        if not re.fullmatch(r"[A-Za-z0-9-]+", values["organization"]):
+            raise ValueError(f"Repository {alias}: organization must be a name, not a URL.")
+        validated[alias] = values
+    return validated
 
 
 async def _get_json(
@@ -46,6 +85,7 @@ async def _search_repository(
     project: str, query: str, branch: str, offset: int, max_results: int,
 ) -> dict:
     # Resolve IDs to names because Azure DevOps search filters use names.
+    print(f"Searching Azure DevOps repository {organization}/{project} for query '{query}' on branch '{branch}' with offset {offset} and max_results {max_results}.")
     repo = await _get_json(client, items_url.removesuffix("/items"), {"api-version": "7.1"})
     branch = branch or repo.get("defaultBranch", "")
     branch = branch.removeprefix("refs/heads/")
@@ -131,10 +171,18 @@ def register_tools(mcp: FastMCP) -> None:
         query: Annotated[str, Field(max_length=500)] = "",
         offset: Annotated[int, Field(ge=0, description="Search page offset, up to 1000. Narrow the query for deeper results.")] = 0,
         max_results: Annotated[int, Field(ge=1, description="Search page size; requests above 5 are capped to 5.")] = 5,
+        repository: Annotated[str, Field(max_length=64, description="Configured repository alias; reuse this alias for subsequent searches and file reads.")] = "",
+        list_repositories: bool = False,
     ) -> dict:
-        """Explore the configured Azure DevOps repository.
-        For a user's code question, FIRST supply query with focused keywords or
-        symbols to search the entire configured repository's selected branch.
+        """Explore configured Azure DevOps repositories.
+        FIRST use list_repositories=true to discover repository aliases and descriptions.
+        Select repository by its description and the user's question. For features
+        spanning repositories, call this tool separately for each relevant alias.
+        Always reuse the selected repository alias when reading search result paths.
+        An omitted repository selects the only configured repository; when there
+        are multiple repositories it returns the catalog without searching.
+        After choosing a repository, supply query with focused keywords or
+        symbols to search that repository's selected branch.
         Break the question into several searches and try related names as needed.
         Search returns relevant paths and source snippets; use path to read the
         surrounding implementation and search again for callers or dependencies.
@@ -158,18 +206,28 @@ def register_tools(mcp: FastMCP) -> None:
         max_lines = min(max_lines, 200)
         max_results = min(max_results, 5)
 
-        settings = {
-            key: os.environ.get(key, "").strip()
-            for key in (
-                "AZURE_DEVOPS_ORGANIZATION", "AZURE_DEVOPS_PROJECT",
-                "AZURE_DEVOPS_REPOSITORY", "AZURE_DEVOPS_PAT",
-            )
-        }
-        missing = [key for key, value in settings.items() if not value]
-        if missing:
-            return {"error": "Set these MCP server environment variables: " + ", ".join(missing)}
+        try:
+            repositories = _repositories()
+        except ValueError as error:
+            return {"error": str(error)}
+        if list_repositories or (not repository and len(repositories) > 1):
+            return {
+                "kind": "repositories",
+                "repositories": [
+                    {"id": alias, "description": entry["description"], "branch": entry["branch"]}
+                    for alias, entry in repositories.items()
+                ],
+                "next_step": "Choose a repository id and pass it as repository for searches and file reads.",
+            }
+        repository_alias = repository or next(iter(repositories))
+        if repository_alias not in repositories:
+            return {"error": "Unknown repository alias. Use list_repositories=true to discover configured repositories."}
+        settings = repositories[repository_alias]
+        pat = settings.get("pat", "").strip() or os.environ.get("AZURE_DEVOPS_PAT", "").strip()
+        if not pat:
+            return {"error": f"Set pat for repository {repository_alias} or the default AZURE_DEVOPS_PAT."}
 
-        # The model controls only a repository-relative path, never a URL or credential.
+        # The model selects an alias and relative path, never a URL or credential.
         parts = path.replace("\\", "/").split("/")
         if ".." in parts or any("\x00" in part for part in parts):
             return {"error": "Use a repository path without '..' or null characters."}
@@ -177,21 +235,19 @@ def register_tools(mcp: FastMCP) -> None:
         if _excluded(path):
             return {"error": "Credential and local secret configuration files are excluded."}
 
-        organization = settings["AZURE_DEVOPS_ORGANIZATION"]
-        if not all(char.isascii() and (char.isalnum() or char == "-") for char in organization):
-            return {"error": "AZURE_DEVOPS_ORGANIZATION must be the organization name, not a URL."}
-        project = quote(settings["AZURE_DEVOPS_PROJECT"], safe="")
-        repository = quote(settings["AZURE_DEVOPS_REPOSITORY"], safe="")
-        url = f"https://dev.azure.com/{organization}/{project}/_apis/git/repositories/{repository}/items"
+        organization = settings["organization"]
+        project = quote(settings["project"], safe="")
+        repository_name = quote(settings["repository"], safe="")
+        url = f"https://dev.azure.com/{organization}/{project}/_apis/git/repositories/{repository_name}/items"
         params = {"api-version": "7.1", "includeContentMetadata": "true"}
-        branch = os.environ.get("AZURE_DEVOPS_BRANCH", "").strip()
+        branch = settings["branch"]
         if branch:
             params.update({"versionDescriptor.version": branch, "versionDescriptor.versionType": "branch"})
 
         logger.info("Exploring Azure DevOps repository path %s", path)
         try:
             async with httpx.AsyncClient(
-                auth=httpx.BasicAuth("", settings["AZURE_DEVOPS_PAT"]),
+                auth=httpx.BasicAuth("", pat),
                 headers={"Accept": "application/json"},
                 timeout=30,
                 follow_redirects=False,
@@ -202,6 +258,7 @@ def register_tools(mcp: FastMCP) -> None:
                         client, url, organization, project, query.strip(), branch, offset, max_results,
                     )
                     result["max_results"] = max_results
+                    result["repository_alias"] = repository_alias
                     return result
                 item = await _get_json(client, url, {**params, "path": path})
                 # Pin the subsequent content/list request to this item's commit.
@@ -220,6 +277,7 @@ def register_tools(mcp: FastMCP) -> None:
                     ]
                     return {
                         "source": "azure_devops", "path": path, "kind": "folder",
+                        "repository_alias": repository_alias, "branch": branch,
                         "entries": entries[:200], "truncated": len(entries) > 200,
                     }
                 if item.get("contentMetadata", {}).get("isBinary"):
@@ -231,6 +289,7 @@ def register_tools(mcp: FastMCP) -> None:
                 selected = lines[start_line - 1:start_line - 1 + max_lines]
                 return {
                     "source": "azure_devops", "path": path, "kind": "file",
+                    "repository_alias": repository_alias, "branch": branch,
                     "commit": item.get("commitId"), "total_lines": len(lines), "max_lines": max_lines,
                     "content": "\n".join(f"{number}: {line}" for number, line in enumerate(selected, start_line)),
                     "next_start_line": start_line + len(selected) if start_line - 1 + len(selected) < len(lines) else None,

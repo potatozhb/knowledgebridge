@@ -4,6 +4,7 @@
     {
       "name": "MCP: client (stdio)",
       "type": "debugpy",
+      "env": {"PYDEVD_USE_SYS_MONITORING": "0"},
       "request": "launch",
       "python": "${workspaceFolder}/src/.venv/Scripts/python.exe",
       "console": "integratedTerminal",
@@ -13,6 +14,7 @@
     {
       "name": "MCP: server (HTTP)",
       "type": "debugpy",
+      "env": {"PYDEVD_USE_SYS_MONITORING": "0"},
       "request": "launch",
       "python": "${workspaceFolder}/src/.venv/Scripts/python.exe",
       "console": "integratedTerminal",
@@ -22,6 +24,7 @@
     {
       "name": "MCP: client (HTTP, server must be running)",
       "type": "debugpy",
+      "env": {"PYDEVD_USE_SYS_MONITORING": "0"},
       "request": "launch",
       "python": "${workspaceFolder}/src/.venv/Scripts/python.exe",
       "args": [
@@ -37,6 +40,7 @@
     {
       "name": "MCP: client (Azure server test)",
       "type": "debugpy",
+      "env": {"PYDEVD_USE_SYS_MONITORING": "0"},
       "request": "launch",
       "python": "${workspaceFolder}/src/.venv/Scripts/python.exe",
       "args": [
@@ -50,6 +54,7 @@
     {
       "name": "Foundry: agent with MCP tools",
       "type": "debugpy",
+      "env": {"PYDEVD_USE_SYS_MONITORING": "0"},
       "request": "launch",
       "python": "${workspaceFolder}/src/.venv/Scripts/python.exe",
       "console": "integratedTerminal",

@@ -27,6 +27,17 @@ Requirements: Terraform 1.7 or later below 2.0, Azure CLI, and an identity permi
 3. From `infra`, copy `terraform.tfvars.example` to `terraform.tfvars` if starting a fresh checkout. Do not overwrite an existing configuration.
 4. Set `subscription_id`, `resource_group_name`, `agent_model_deployment`, `agent_mcp_url`, and authorized user object IDs for your deployment.
 
+For multiple source repositories, edit the `SOURCE_REPOSITORIES_JSON` object in
+the root `sharedconf.json`; its aliases, descriptions, organization, project,
+repository, and optional branch are documented in [the source README](../src/README.md#repository-exploration).
+Terraform serializes this object into the App Service environment variable with
+the same name. Review/apply a new plan after configuration changes; republish
+Python only when its implementation changes. Each repository can include a
+`pat`; omitting it or leaving it blank uses the shared `AZURE_DEVOPS_PAT`. The repository JSON app
+setting is sensitive because it can contain credentials, which still remain in
+Terraform state and saved plans. Repositories share the existing
+`explore_source_code` permission.
+
 Example values, with placeholders to replace:
 
 ```hcl

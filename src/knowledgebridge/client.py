@@ -112,22 +112,49 @@ async def call_tool(session: ClientSession, name: str, arguments: dict) -> str:
     return "\n".join(block.text for block in result.content if block.type == "text")
 
 
-async def main(url: str | None = None, *, anonymous: bool = False):
+async def search_repositories(session, *, repository: str | None = None, query: str = "AutoBilling"):
+    """Discover aliases, then search the selected repository or each configured one."""
+    catalog = json.loads(await call_tool(session, "explore_source_code", {"list_repositories": True}))
+    if catalog.get("kind") != "repositories":
+        print(json.dumps(catalog))
+        return
+    aliases = [entry["id"] for entry in catalog["repositories"]]
+    if repository is not None:
+        if repository not in aliases:
+            raise ValueError(f"Unknown repository {repository!r}. Available: {', '.join(aliases)}")
+        aliases = [repository]
+    for alias in aliases:
+        print(f"\nexplore_source_code ({alias}):")
+        print(await call_tool(session, "explore_source_code", {
+            "repository": alias, "query": query, "max_results": 3,
+        }))
+
+
+async def main(
+    url: str | None = None, *, anonymous: bool = False,
+    repository: str | None = None, query: str = "AutoBilling",
+):
     async with connect(url, anonymous=anonymous) as session:
         tools = (await session.list_tools()).tools
+        available = {tool.name for tool in tools}
         print("Available tools:", ", ".join(tool.name for tool in tools))
         for name, arguments in [
             ("get_inventory", {"sku": "KB-100", "warehouse": "SEA"}),
             ("admin_get_order_status", {"order_id": "SO-1002"}),
-            ("explore_source_code", {"query": "AutoBilling", "max_results": 3}),
         ]:
+            if name not in available:
+                continue
             print(f"\n{name}:")
             print(await call_tool(session, name, arguments))
+        if "explore_source_code" in available:
+            await search_repositories(session, repository=repository, query=query)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", help="Optional HTTP MCP endpoint; default: local server over stdio")
     parser.add_argument("--anonymous", action="store_true", help="Connect without signing in")
+    parser.add_argument("--repository", help="Repository alias to search; default: search each configured repository")
+    parser.add_argument("--query", default="UploadSP", help="Source search query; default: AutoBilling")
     args = parser.parse_args()
-    asyncio.run(main(args.url, anonymous=args.anonymous))
+    asyncio.run(main(args.url, anonymous=args.anonymous, repository=args.repository, query=args.query))

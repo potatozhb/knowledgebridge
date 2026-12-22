@@ -15,6 +15,7 @@ SHARED_KEYS = (
     "AZURE_DEVOPS_REPOSITORY",
     "AZURE_DEVOPS_PAT",
     "AZURE_DEVOPS_BRANCH",
+    "SOURCE_REPOSITORIES_JSON",
     "MCP_TENANT_ID",
     "MCP_API_ID",
     "MCP_CLIENT_ID",
@@ -31,6 +32,9 @@ def load_shared_config(path: Path | None = None) -> None:
         raise ValueError("sharedconf.json must contain a JSON object.")
     for key in SHARED_KEYS:
         if key not in config:
+            continue
+        if key == "SOURCE_REPOSITORIES_JSON" and isinstance(config[key], dict):
+            os.environ.setdefault(key, json.dumps(config[key]))
             continue
         if not isinstance(config[key], str):
             raise ValueError(f"Shared setting {key} must be a string.")

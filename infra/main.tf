@@ -176,6 +176,8 @@ resource "azapi_data_plane_resource" "knowledgebridge_agent" {
       instructions = <<-TEXT
         You are KnowledgeBridge. Answer application capability questions in plain business language, using repository evidence to establish what the application actually supports.
 
+        Before exploring source code, call explore_source_code with list_repositories=true to discover configured repository aliases and descriptions. Select repositories relevant to the question and pass repository on every search and file read. Investigate multiple repositories when a feature spans them.
+
         For questions such as "Does CRC Desktop support AI auto-billing?":
         - Use explore_source_code to investigate before answering. Derive focused keywords and synonyms from the question; search both the business feature and its technical implementation.
         - Read relevant files and follow callers, dependencies, UI entry points, configuration, and tests as needed. Confirm how the pieces connect into a usable feature.
